@@ -381,9 +381,26 @@
 
         function translateFirebaseError(err) {
             const code = err?.code || '';
-            if (code.includes('operation-not-allowed')) {
-                return 'Anonymt login er ikke slået til i Firebase (Authentication → Sign-in method → Anonymous).';
+            if (code.includes('configuration-not-found')) {
+                return `Authentication er ikke aktiveret i Firebase endnu. Gå til Build → Authentication → "Get started" og slå derefter "Anonymous" til. (${code})`;
             }
+            if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
+                return `Anonymt login er ikke slået til i Firebase (Build → Authentication → Sign-in method → Anonymous → Enable). (${code})`;
+            }
+            if (code.includes('unauthorized-domain')) {
+                return `Domænet "${window.location.hostname}" er ikke godkendt i Firebase (Build → Authentication → Settings → Authorized domains). (${code})`;
+            }
+            if (code.includes('permission-denied')) {
+                return `Adgang nægtet i Firestore Rules. Tjek at dine Firestore-regler er udgivet (Publish). (${code})`;
+            }
+            if (code.includes('not-found')) {
+                return `Firestore-databasen er ikke oprettet endnu (Build → Firestore Database → Create database). (${code})`;
+            }
+            if (code.includes('unavailable') || code.includes('network-request-failed')) {
+                return `Ingen netværksforbindelse til Firebase. Tjek internet eller skole-WiFi. (${code})`;
+            }
+            return `${err?.message || 'Ukendt forbindelsesfejl.'}${code ? ` (${code})` : ''}`;
+        }
             if (code.includes('unauthorized-domain')) {
                 return `Domænet "${window.location.hostname}" er ikke godkendt i Firebase (Authentication → Settings → Authorized domains).`;
             }
