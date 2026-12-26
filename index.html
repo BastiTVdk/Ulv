@@ -291,6 +291,7 @@
         let auth = null;
         let currentUser = null;
         let useFirebase = false;
+        let isUsingEnvSandbox = false;
         let lastBackendError = null;
 
         // Fallback BroadcastChannel + localStorage for local multi-tab testing
@@ -381,9 +382,94 @@
 
         function translateFirebaseError(err) {
             const code = err?.code || '';
-            if (code.includes('configuration-not-found')) {
-                return `Authentication er ikke aktiveret i Firebase endnu. Gå til Build → Authentication → "Get started" og slå derefter "Anonymous" til. (${code})`;
+            if (code.includes('permission-denied')) {
+                return `Adgang nægtet i Firestore Rules. Gå til Firebase → Firestore Database → Rules, tillad læsning/skrivning på werewolf_rooms (uden request.auth) og klik Publish. (${code})`;
             }
+            if (code.includes('not-found')) {
+                return `Firestore-databasen er ikke oprettet endnu (Build → Firestore Database → Create database). (${code})`;
+            }
+            if (code.includes('unavailable') || code.includes('network-request-failed')) {
+                return `Ingen netværksforbindelse til Firebase. Tjek internet eller skole-WiFi. (${code})`;
+            }
+            return `${err?.message || 'Ukendt forbindelsesfejl.'}${code ? ` (${code})` : ''}`;
+        }
+
+        function withTimeout(promise, ms = 4500) {
+            return Promise.race([
+                promise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Forbindelsen fik timeout')), ms))
+            ]);
+        }
+
+        /**
+         * Connects directly to Firestore WITHOUT requiring Firebase Authentication
+         * (no Anonymous Login or Authorized Domains needed on GitHub Pages!).
+         * Uses persistent device UID in localStorage so refreshing keeps your seat.
+         */
+        async function initBackend(customConfigObj = null) {
+            lastBackendError = null;
+            try {
+                const envCfg = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                const githubCfg = GITHUB_FIREBASE_CONFIG.apiKey ? GITHUB_FIREBASE_CONFIG : null;
+                const rawCfg = customConfigObj || githubCfg || envCfg;
+                isUsingEnvSandbox = !customConfigObj && !githubCfg && Boolean(envCfg);
+
+                if (!rawCfg || !rawCfg.apiKey) {
+                    useFirebase = false;
+                    currentUser = { uid: getOrCreateDeviceUid() };
+                    return { mode: 'local', uid: currentUser.uid };
+                }
+
+                // Reuse existing app instance if already initialized
+                const existingApps = getApps();
+                if (existingApps.length > 0 && !customConfigObj) {
+                    fbApp = existingApps[0];
+                } else {
+                    fbApp = initializeApp(rawCfg, customConfigObj ? 'custom_' + Date.now() : undefined);
+                }
+
+                // Enable auto-detect long polling so school Wi-Fi / 4G / Safari don't block Firestore
+                try {
+                    db = initializeFirestore(fbApp, { experimentalAutoDetectLongPolling: true });
+                } catch {
+                    db = getFirestore(fbApp);
+                }
+
+                // Only use Firebase Auth if running in a custom-token sandbox;
+                // on your own Firebase project (v-ulv-44adf) we skip Auth completely!
+                if (isUsingEnvSandbox && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    auth = getAuth(fbApp);
+                    if (typeof auth.authStateReady === 'function') await auth.authStateReady();
+                    if (auth.currentUser) {
+                        currentUser = auth.currentUser;
+                    } else {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                    }
+                } else {
+                    currentUser = { uid: getOrCreateDeviceUid() };
+                }
+
+                useFirebase = true;
+                return { mode: 'firebase', uid: currentUser.uid };
+            } catch (err) {
+                console.error('Backend init error:', err);
+                lastBackendError = translateFirebaseError(err);
+                useFirebase = false;
+                currentUser = { uid: getOrCreateDeviceUid() };
+                showToast('Cloud-fejl: ' + lastBackendError, 'error');
+                return { mode: 'local', uid: currentUser.uid };
+            }
+        }
+
+        // Clean root collection 'werewolf_rooms/{roomCode}' on your own Firebase project
+        function getRoomDocRef(code) {
+            const cleanCode = code.toUpperCase();
+            if (isUsingEnvSandbox) {
+                return doc(db, 'artifacts', appId, 'public', 'data', 'werewolf_rooms', cleanCode);
+            }
+            return doc(db, 'werewolf_rooms', cleanCode);
+        }
             if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
                 return `Anonymt login er ikke slået til i Firebase (Build → Authentication → Sign-in method → Anonymous → Enable). (${code})`;
             }
@@ -3775,14 +3861,19 @@
 
         // Boot immediately (module scripts run after DOM is parsed — no waiting for slow mobile fonts!)
         async function bootApp() {
-            AmbientCanvas.init();
-            startGlobalTimerTicker();
-            const res = await initBackend();
-            appState.backendMode = res.mode;
+            try {
+                AmbientCanvas.init();
+                startGlobalTimerTicker();
+                const res = await initBackend();
+                appState.backendMode = res.mode;
 
-            // Auto-restore previous room if page was refreshed!
-            const restored = await tryRestoreSavedSession();
-            if (!restored) {
+                // Auto-restore previous room if page was refreshed (with safety timeout so it never hangs)
+                const restored = await withTimeout(tryRestoreSavedSession(), 4500).catch(() => false);
+                if (!restored) {
+                    appState.view = 'portal';
+                }
+            } catch (err) {
+                console.error('Boot error:', err);
                 appState.view = 'portal';
             }
             renderApp();
