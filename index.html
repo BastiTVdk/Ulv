@@ -88,7 +88,7 @@
         }
 
         /* ==============================================================
-         * 3D FLIPPABLE TAROT ROLE CARD (PHONE EXPERIENCE)
+         * FLIPPABLE ROLE CARD (PHONE EXPERIENCE)
          * ============================================================== */
         .tarot-scene {
             perspective: 1300px;
@@ -134,7 +134,7 @@
                 radial-gradient(circle at 50% 22%, var(--role-glow, rgba(168, 85, 247, 0.32)) 0%, rgba(9, 10, 16, 0.98) 72%);
         }
 
-        /* Metallic foil shimmer sweep across 3D card */
+        /* Metallic foil shimmer sweep across card */
         .tarot-shimmer::after {
             content: '';
             position: absolute;
@@ -185,16 +185,6 @@
         .orbit-slow { transform-origin: center; animation: rune-orbit 95s linear infinite; }
         .orbit-rev  { transform-origin: center; animation: rune-orbit 65s linear infinite reverse; }
 
-        @keyframes pulse-ring {
-            0% { transform: scale(0.9); opacity: 0.9; }
-            100% { transform: scale(1.75); opacity: 0; }
-        }
-        .ring-pulse {
-            transform-box: fill-box;
-            transform-origin: center;
-            animation: pulse-ring 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-        }
-
         /* Draggable Seat Nodes on GM Map */
         .gm-seat-node {
             position: absolute;
@@ -233,7 +223,16 @@
     <canvas id="ambient-bg-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
 
     <!-- Main Application Root -->
-    <div id="app-root" class="relative z-10 min-h-screen flex flex-col"></div>
+    <div id="app-root" class="relative z-10 min-h-screen flex flex-col">
+        <!-- Initial Fast Loading State (so phones never see a blank screen) -->
+        <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-14 h-14 rounded-2xl bg-red-950/60 border border-amber-500/40 flex items-center justify-center mb-3 animate-pulse">
+                <span class="text-2xl">🌙</span>
+            </div>
+            <div class="font-display font-bold text-xl tracking-[0.2em] text-amber-300">VARULV</div>
+            <div class="text-xs font-mono-tech text-gray-400 mt-1">Forbinder til spillet...</div>
+        </div>
+    </div>
 
     <!-- Floating Toast Notification Stack -->
     <div id="toast-stack" class="fixed bottom-4 right-4 z-[200] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
@@ -243,12 +242,12 @@
         <div id="modal-box" class="arcane-panel rounded-2xl max-w-md w-full p-5 border border-amber-500/40 animate-pop-in"></div>
     </div>
 
-    <!-- Live Phone Simulator Drawer (Optional quick-preview for GM testing!) -->
+    <!-- Live Phone Simulator Drawer (Quick-preview for GM testing) -->
     <div id="gm-phone-drawer" class="fixed inset-y-0 right-0 z-[180] w-full max-w-[380px] bg-[#05060a]/95 border-l border-amber-500/35 shadow-[-20px_0_60px_rgba(0,0,0,0.9)] backdrop-blur-xl transform translate-x-full transition-transform duration-300 flex flex-col">
         <div class="p-3 border-b border-amber-500/20 flex items-center justify-between bg-black/60">
             <div class="flex items-center gap-2">
                 <i data-lucide="smartphone" class="w-4 h-4 text-amber-400"></i>
-                <span class="font-mono-tech text-xs uppercase tracking-wider text-amber-200">Live Telefon-Preview</span>
+                <span class="font-mono-tech text-xs uppercase tracking-wider text-amber-200">Live Mobil-visning</span>
             </div>
             <div class="flex items-center gap-2">
                 <select id="drawer-player-select" class="bg-gray-950 border border-amber-500/40 rounded px-2 py-1 text-xs text-amber-200 font-mono-tech focus:outline-none"></select>
@@ -262,88 +261,204 @@
 
     <script type="module">
         /* ============================================================================
-         * 1. FIREBASE IMPORTS & DUAL SYNC ADAPTER (FIREBASE LIVE + LOCAL FALLBACK)
+         * 1. FIREBASE IMPORTS, MOBILE-SAFE NETWORKING & SESSION PERSISTENCE
          * ============================================================================ */
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { initializeFirestore, getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const SESSION_STORAGE_KEY = 'varulv_live_session_v2';
+        const DEVICE_UID_KEY = 'varulv_live_device_uid_v2';
+        const LOCAL_ROOMS_KEY = 'varulv_live_local_rooms_v2';
 
         /**
          * GITHUB PAGES / EGEN HOSTING:
-         * Indsæt din egen Firebase-konfiguration herunder, når du lægger filen på GitHub Pages.
-         * Lad felterne stå tomme, hvis du blot tester direkte i forhåndsvisningen.
+         * Din Firebase-konfiguration til projektet v-ulv-44adf.
          */
         const GITHUB_FIREBASE_CONFIG = {
-    apiKey: "AIzaSyAcNiwK1qS_d11U0Gg5PqQbzJimHuzPPek",
-    authDomain: "v-ulv-44adf.firebaseapp.com",
-    projectId: "v-ulv-44adf",
-    storageBucket: "v-ulv-44adf.firebasestorage.app",
-    messagingSenderId: "644912988429",
-    appId: "1:644912988429:web:e7906a8532f6b9f21ab044",
-    measurementId: "G-1RH7DWZVB9"
-};
+            apiKey: "AIzaSyAcNiwK1qS_d11U0Gg5PqQbzJimHuzPPek",
+            authDomain: "v-ulv-44adf.firebaseapp.com",
+            projectId: "v-ulv-44adf",
+            storageBucket: "v-ulv-44adf.firebasestorage.app",
+            messagingSenderId: "644912988429",
+            appId: "1:644912988429:web:e7906a8532f6b9f21ab044",
+            measurementId: "G-1RH7DWZVB9"
+        };
 
         let fbApp = null;
         let db = null;
         let auth = null;
         let currentUser = null;
         let useFirebase = false;
+        let lastBackendError = null;
 
-        // Fallback BroadcastChannel for local multi-tab testing when opened directly without Firebase config
+        // Fallback BroadcastChannel + localStorage for local multi-tab testing
         const localChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('varulv_live_local_sync') : null;
-        const localMemoryRooms = {};
+        let localMemoryRooms = loadLocalRooms();
         let activeUnsubscribe = null;
 
         /**
-         * Initializes Firebase Auth FIRST (Mandatory Rule 3: Auth before queries).
-         * Uses runtime config, GitHub Pages hardcoded config, or falls back to Local Multi-Tab mode.
+         * Safe HTML escaping to prevent XSS from player-supplied names.
+         */
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function safeCreateIcons(targetRoot = document) {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                try {
+                    window.lucide.createIcons({ root: targetRoot });
+                } catch {}
+            }
+        }
+
+        /**
+         * Persistent Device ID + Active Session Storage (survives page refresh!)
+         */
+        function getOrCreateDeviceUid() {
+            try {
+                let id = localStorage.getItem(DEVICE_UID_KEY);
+                if (!id) {
+                    id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+                    localStorage.setItem(DEVICE_UID_KEY, id);
+                }
+                return id;
+            } catch {
+                return 'dev_' + Math.random().toString(36).slice(2, 10);
+            }
+        }
+
+        function saveSession(sessionData) {
+            try {
+                localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+                    ...sessionData,
+                    savedAt: Date.now()
+                }));
+            } catch {}
+        }
+
+        function loadSession() {
+            try {
+                const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                // Expire sessions older than 12 hours
+                if (!parsed || !parsed.roomCode || (Date.now() - (parsed.savedAt || 0)) > 12 * 60 * 60 * 1000) {
+                    return null;
+                }
+                return parsed;
+            } catch {
+                return null;
+            }
+        }
+
+        function clearSession() {
+            try {
+                localStorage.removeItem(SESSION_STORAGE_KEY);
+            } catch {}
+        }
+
+        function loadLocalRooms() {
+            try {
+                const raw = localStorage.getItem(LOCAL_ROOMS_KEY);
+                return raw ? JSON.parse(raw) : {};
+            } catch {
+                return {};
+            }
+        }
+
+        function persistLocalRooms() {
+            try {
+                localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(localMemoryRooms));
+            } catch {}
+        }
+
+        function translateFirebaseError(err) {
+            const code = err?.code || '';
+            if (code.includes('operation-not-allowed')) {
+                return 'Anonymt login er ikke slået til i Firebase (Authentication → Sign-in method → Anonymous).';
+            }
+            if (code.includes('unauthorized-domain')) {
+                return `Domænet "${window.location.hostname}" er ikke godkendt i Firebase (Authentication → Settings → Authorized domains).`;
+            }
+            if (code.includes('permission-denied')) {
+                return 'Adgang nægtet i Firestore Rules. Tjek at dine Firestore-regler er udgivet.';
+            }
+            if (code.includes('unavailable') || code.includes('network-request-failed')) {
+                return 'Ingen netværksforbindelse til Firebase. Tjek internet eller skole-WiFi.';
+            }
+            return err?.message || 'Ukendt forbindelsesfejl.';
+        }
+
+        /**
+         * Initializes Firebase Auth & Firestore with mobile-friendly Long Polling
+         * (fixes school Wi-Fi / 4G / Safari hangs) and restores existing Auth session.
          */
         async function initBackend(customConfigObj = null) {
+            lastBackendError = null;
             try {
                 const envCfg = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
                 const githubCfg = GITHUB_FIREBASE_CONFIG.apiKey ? GITHUB_FIREBASE_CONFIG : null;
-                const rawCfg = customConfigObj || envCfg || githubCfg;
+                const rawCfg = customConfigObj || githubCfg || envCfg;
+                const isUsingEnvCfg = !customConfigObj && !githubCfg && Boolean(envCfg);
+
                 if (!rawCfg || !rawCfg.apiKey) {
                     useFirebase = false;
-                    currentUser = { uid: 'local-' + Math.random().toString(36).slice(2, 10) };
+                    currentUser = { uid: getOrCreateDeviceUid() };
                     return { mode: 'local', uid: currentUser.uid };
                 }
 
-                fbApp = initializeApp(rawCfg);
-                db = getFirestore(fbApp);
-                auth = getAuth(fbApp);
-
-                // RULE 3: Custom token priority, then anonymous sign-in BEFORE any Firestore access
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
+                // Reuse existing app instance if already initialized
+                const existingApps = getApps();
+                if (existingApps.length > 0 && !customConfigObj) {
+                    fbApp = existingApps[0];
                 } else {
-                    await signInAnonymously(auth);
+                    fbApp = initializeApp(rawCfg, customConfigObj ? 'custom_' + Date.now() : undefined);
                 }
 
-                await new Promise((resolve) => {
-                    const unsub = onAuthStateChanged(auth, (user) => {
-                        if (user) {
-                            currentUser = user;
-                            unsub();
-                            resolve();
-                        }
-                    });
-                });
+                // Enable auto-detect long polling so school Wi-Fi / mobile carriers don't block Firestore!
+                try {
+                    db = initializeFirestore(fbApp, { experimentalAutoDetectLongPolling: true });
+                } catch {
+                    db = getFirestore(fbApp);
+                }
+
+                auth = getAuth(fbApp);
+
+                // Wait for Firebase Auth to restore any existing persisted user (prevents new UID on refresh!)
+                if (typeof auth.authStateReady === 'function') {
+                    await auth.authStateReady();
+                }
+
+                if (auth.currentUser) {
+                    currentUser = auth.currentUser;
+                } else if (isUsingEnvCfg && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
 
                 useFirebase = true;
                 return { mode: 'firebase', uid: currentUser.uid };
             } catch (err) {
                 console.error('Backend init error:', err);
+                lastBackendError = translateFirebaseError(err);
                 useFirebase = false;
-                currentUser = { uid: 'local-' + Math.random().toString(36).slice(2, 10) };
-                showToast('Kunne ikke forbinde til cloud — kører i lokal multi-fane tilstand.', 'warn');
+                currentUser = { uid: getOrCreateDeviceUid() };
+                showToast('Cloud-fejl: ' + lastBackendError, 'error');
                 return { mode: 'local', uid: currentUser.uid };
             }
         }
 
-        // Strict Path Helper (RULE 1: /artifacts/{appId}/public/data/{collectionName})
+        // Strict Path Helper: /artifacts/{appId}/public/data/werewolf_rooms/{roomId}
         function getRoomDocRef(code) {
             return doc(db, 'artifacts', appId, 'public', 'data', 'werewolf_rooms', code.toUpperCase());
         }
@@ -351,10 +466,11 @@
         async function saveRoomData(code, roomObj) {
             const cleanCode = code.toUpperCase();
             if (useFirebase) {
-                if (!currentUser) return;
+                if (!currentUser) throw new Error('Ikke logget ind i Firebase.');
                 await setDoc(getRoomDocRef(cleanCode), roomObj);
             } else {
                 localMemoryRooms[cleanCode] = JSON.parse(JSON.stringify(roomObj));
+                persistLocalRooms();
                 if (localChannel) localChannel.postMessage({ type: 'room_update', code: cleanCode, data: roomObj });
                 if (appState.roomCode === cleanCode) handleIncomingRoomData(localMemoryRooms[cleanCode]);
             }
@@ -363,7 +479,7 @@
         async function patchRoomData(code, dotUpdates) {
             const cleanCode = code.toUpperCase();
             if (useFirebase) {
-                if (!currentUser) return;
+                if (!currentUser) throw new Error('Ikke logget ind i Firebase.');
                 await updateDoc(getRoomDocRef(cleanCode), dotUpdates);
             } else {
                 const target = localMemoryRooms[cleanCode] || appState.room;
@@ -379,6 +495,7 @@
                     else cursor[parts[parts.length - 1]] = val;
                 });
                 localMemoryRooms[cleanCode] = JSON.parse(JSON.stringify(target));
+                persistLocalRooms();
                 if (localChannel) localChannel.postMessage({ type: 'room_update', code: cleanCode, data: target });
                 if (appState.roomCode === cleanCode) handleIncomingRoomData(localMemoryRooms[cleanCode]);
             }
@@ -387,10 +504,11 @@
         async function fetchRoomOnce(code) {
             const cleanCode = code.toUpperCase();
             if (useFirebase) {
-                if (!currentUser) return null;
+                if (!currentUser) throw new Error('Ikke forbundet til Firebase endnu.');
                 const snap = await getDoc(getRoomDocRef(cleanCode));
                 return snap.exists() ? snap.data() : null;
             } else {
+                localMemoryRooms = loadLocalRooms();
                 return localMemoryRooms[cleanCode] || null;
             }
         }
@@ -403,7 +521,6 @@
             const cleanCode = code.toUpperCase();
             if (useFirebase) {
                 if (!currentUser) return;
-                // Error callback is mandatory to prevent silent failures
                 activeUnsubscribe = onSnapshot(
                     getRoomDocRef(cleanCode),
                     (snap) => {
@@ -411,7 +528,7 @@
                     },
                     (err) => {
                         console.error('Firestore onSnapshot fejl:', err);
-                        showToast('Forbindelsesfejl til rummet: ' + err.message, 'error');
+                        showToast('Forbindelsesfejl: ' + translateFirebaseError(err), 'error');
                     }
                 );
             } else {
@@ -454,7 +571,6 @@
                     this.masterGain = this.ctx.createGain();
                     this.masterGain.gain.value = 0.85;
 
-                    // 3.2s Dark Cathedral Convolution Reverb
                     this.reverb = this.ctx.createConvolver();
                     const rate = this.ctx.sampleRate;
                     const len = Math.floor(rate * 3.2);
@@ -472,7 +588,7 @@
                     wet.connect(this.masterGain);
                     this.masterGain.connect(this.ctx.destination);
                 }
-                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
             },
 
             pickVar(cat, count) {
@@ -513,7 +629,6 @@
                 this.musicPlaying = true;
                 const now = this.ctx.currentTime;
 
-                // Night wind
                 const wind = this.ctx.createBufferSource();
                 wind.buffer = this.noiseBuffer(6);
                 wind.loop = true;
@@ -529,7 +644,6 @@
                 wind.connect(wf); wf.connect(wg); wg.connect(this.masterGain);
                 wind.start(now); wlfo.start(now);
 
-                // Dark symphonic cello & choir drone (D minor)
                 const freqs = [73.42, 110.0, 146.83, 174.61, 220.0];
                 this.padOscs = [];
                 this.padFilter = this.ctx.createBiquadFilter();
@@ -626,7 +740,6 @@
                     const now = this.ctx.currentTime;
 
                     if (type === 'card_flip') {
-                        // Crisp magical parchment + subtle chime
                         const src = this.ctx.createBufferSource();
                         src.buffer = this.noiseBuffer(0.18);
                         const f = this.ctx.createBiquadFilter();
@@ -869,7 +982,7 @@
         };
 
         /* ============================================================================
-         * 4. ROLE DEFINITIONS & BESPOKE TAROT SVG EMBLEMS
+         * 4. ROLE DEFINITIONS & BESPOKE SVG EMBLEMS
          * ============================================================================ */
         const ROLES = {
             WEREWOLF: 'werewolf',
@@ -1021,7 +1134,7 @@
          * 5. CLIENT APPLICATION STATE
          * ============================================================================ */
         const appState = {
-            backendMode: 'init', // 'firebase' | 'local'
+            backendMode: 'init',
             view: 'portal',      // 'portal' | 'gm' | 'player' | 'display'
             displayMode: 'tv',   // 'tv' | 'map'
             roomCode: '',
@@ -1033,7 +1146,8 @@
             lastSoundSeq: 0,
             lastPhaseSeen: null,
             draggingPlayerId: null,
-            timerTick: null
+            timerTick: null,
+            isBusy: false
         };
 
         /* ============================================================================
@@ -1057,7 +1171,7 @@
                 el.style.transform = 'translateY(8px)';
                 el.style.transition = 'all 0.3s ease';
                 setTimeout(() => el.remove(), 320);
-            }, 3400);
+            }, 4200);
         }
 
         function showModal(title, bodyHtml, buttons = []) {
@@ -1065,7 +1179,7 @@
             const box = document.getElementById('modal-box');
             box.innerHTML = `
                 <div class="flex items-center justify-between mb-3">
-                    <h3 class="font-cinzel font-bold text-lg text-amber-200 tracking-wider">${title}</h3>
+                    <h3 class="font-cinzel font-bold text-lg text-amber-200 tracking-wider">${escapeHtml(title)}</h3>
                     <button id="modal-close-x" class="p-1 rounded-lg hover:bg-white/10 text-gray-400 hover:text-white">
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
@@ -1087,7 +1201,7 @@
             box.querySelector('#modal-close-x').onclick = closeModal;
             overlay.classList.remove('hidden');
             overlay.classList.add('flex');
-            lucide.createIcons({ root: box });
+            safeCreateIcons(box);
         }
 
         function closeModal() {
@@ -1096,7 +1210,40 @@
             overlay.classList.remove('flex');
         }
 
-        function copyTextToClipboard(text) {
+        function confirmLeaveRoom() {
+            showModal('Forlad Spilrummet?', 'Er du sikker på, at du vil forlade det igangværende rum og vende tilbage til forsiden?', [
+                { label: 'Bliv i rummet' },
+                {
+                    label: 'Forlad rum',
+                    className: 'px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs',
+                    onClick: () => {
+                        if (activeUnsubscribe) {
+                            activeUnsubscribe();
+                            activeUnsubscribe = null;
+                        }
+                        clearSession();
+                        appState.view = 'portal';
+                        appState.roomCode = '';
+                        appState.room = null;
+                        appState.myPlayerId = null;
+                        appState.cardFlipped = false;
+                        renderApp();
+                    }
+                }
+            ]);
+        }
+
+        function copyTextToClipboard(text, label = null) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => showToast(label || `Kopieret: ${text}`, 'success'))
+                    .catch(() => fallbackCopy(text, label));
+            } else {
+                fallbackCopy(text, label);
+            }
+        }
+
+        function fallbackCopy(text, label) {
             const ta = document.createElement('textarea');
             ta.value = text;
             ta.style.position = 'fixed';
@@ -1105,7 +1252,7 @@
             ta.select();
             try {
                 document.execCommand('copy');
-                showToast(`Kopieret: ${text}`, 'success');
+                showToast(label || `Kopieret: ${text}`, 'success');
             } catch {
                 showToast('Kunne ikke kopiere automatisk.', 'warn');
             }
@@ -1139,146 +1286,274 @@
         }
 
         /* ============================================================================
-         * 7. ROOM CREATION, JOINING & REAL-TIME SYNC LOGIC
+         * 7. ROOM CREATION, JOINING, AUTO-RECONNECT & REAL-TIME SYNC LOGIC
          * ============================================================================ */
         async function createNewRoomAsGM() {
-            SoundEngine.play('magic');
-            const code = generateRoomCode();
-            const nowStr = new Date().toLocaleTimeString('da-DK', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            if (appState.isBusy) return;
+            appState.isBusy = true;
+            try {
+                SoundEngine.play('magic');
+                const code = generateRoomCode();
+                const nowStr = new Date().toLocaleTimeString('da-DK', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-            const newRoom = {
-                code,
-                createdAt: Date.now(),
-                hostUid: currentUser?.uid || 'gm',
-                round: 1,
-                phase: 'lobby',
-                phaseTimerEnd: 0,
-                settings: {
-                    revealRoleOnDeath: false,
-                    spectatorMode: false,
-                    wolvesCount: 2,
-                    enableSeer: true,
-                    enableWitch: true,
-                    enableBodyguard: true,
-                    enableSilencer: true,
-                    enableCupid: true,
-                    enableHunter: true
-                },
-                players: {},
-                nightActions: {
-                    cupidTargets: [],
-                    bodyguardTarget: null,
-                    lastBodyguardTarget: null,
-                    wolfPicks: {},
-                    werewolfTarget: null,
-                    seerTarget: null,
-                    silencerTarget: null,
-                    witchHealUsed: false,
-                    witchPoisonUsed: false,
-                    witchHealThisNight: false,
-                    witchPoisonTarget: null
-                },
-                votes: {},
-                deadThisTurn: [],
-                pendingHunterId: null,
-                returnPhaseAfterHunter: null,
-                winner: null,
-                logs: [{ time: nowStr, text: `Rum ${code} oprettet. Spillere kan nu tilslutte fra deres telefoner!`, cls: 'text-amber-300' }],
-                soundCue: { type: null, seq: 0 }
-            };
+                const newRoom = {
+                    code,
+                    createdAt: Date.now(),
+                    hostUid: currentUser?.uid || getOrCreateDeviceUid(),
+                    round: 1,
+                    phase: 'lobby',
+                    phaseTimerEnd: 0,
+                    settings: {
+                        revealRoleOnDeath: false,
+                        spectatorMode: false,
+                        wolvesCount: 2,
+                        enableSeer: true,
+                        enableWitch: true,
+                        enableBodyguard: true,
+                        enableSilencer: true,
+                        enableCupid: true,
+                        enableHunter: true
+                    },
+                    players: {},
+                    nightActions: {
+                        cupidTargets: [],
+                        bodyguardTarget: null,
+                        lastBodyguardTarget: null,
+                        wolfPicks: {},
+                        werewolfTarget: null,
+                        seerTarget: null,
+                        silencerTarget: null,
+                        witchHealUsed: false,
+                        witchPoisonUsed: false,
+                        witchHealThisNight: false,
+                        witchPoisonTarget: null
+                    },
+                    votes: {},
+                    deadThisTurn: [],
+                    pendingHunterId: null,
+                    returnPhaseAfterHunter: null,
+                    winner: null,
+                    logs: [{ time: nowStr, text: `Rum ${code} oprettet. Spillere kan nu tilslutte fra deres telefoner!`, cls: 'text-amber-300' }],
+                    soundCue: { type: null, seq: 0 }
+                };
 
-            appState.roomCode = code;
-            appState.room = newRoom;
-            appState.view = 'gm';
-            await saveRoomData(code, newRoom);
-            subscribeToRoom(code, handleIncomingRoomData);
-            renderApp();
-            showToast(`Rum ${code} er live! Del koden med klassen.`, 'success');
+                await saveRoomData(code, newRoom);
+                appState.roomCode = code;
+                appState.room = newRoom;
+                appState.view = 'gm';
+                saveSession({ view: 'gm', roomCode: code });
+                subscribeToRoom(code, handleIncomingRoomData);
+                renderApp();
+                showToast(`Rum ${code} er live! Del koden med klassen.`, 'success');
+            } catch (err) {
+                console.error('createNewRoomAsGM error:', err);
+                showToast('Kunne ikke oprette rum: ' + translateFirebaseError(err), 'error');
+            } finally {
+                appState.isBusy = false;
+            }
         }
 
         async function openRoomAsGM(code) {
             const clean = (code || '').trim().toUpperCase();
             if (!clean) return showToast('Indtast en rumkode først.', 'warn');
-            const existing = await fetchRoomOnce(clean);
-            if (!existing) return showToast(`Fandt intet rum med koden "${clean}".`, 'error');
-            appState.roomCode = clean;
-            appState.room = existing;
-            appState.view = 'gm';
-            subscribeToRoom(clean, handleIncomingRoomData);
-            renderApp();
+            if (appState.isBusy) return;
+            appState.isBusy = true;
+            try {
+                const existing = await fetchRoomOnce(clean);
+                if (!existing) return showToast(`Fandt intet rum med koden "${clean}".`, 'error');
+                appState.roomCode = clean;
+                appState.room = existing;
+                appState.view = 'gm';
+                saveSession({ view: 'gm', roomCode: clean });
+                subscribeToRoom(clean, handleIncomingRoomData);
+                renderApp();
+            } catch (err) {
+                console.error('openRoomAsGM error:', err);
+                showToast('Fejl ved åbning af rum: ' + translateFirebaseError(err), 'error');
+            } finally {
+                appState.isBusy = false;
+            }
         }
 
         async function joinRoomAsPlayer(code, playerName) {
-            const cleanCode = (code || '').trim().toUpperCase();
+            const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
             const cleanName = (playerName || '').trim();
             if (!cleanCode) return showToast('Indtast rumkoden fra Game Master.', 'warn');
             if (!cleanName) return showToast('Skriv dit navn først.', 'warn');
+            if (appState.isBusy) return;
 
-            const room = await fetchRoomOnce(cleanCode);
-            if (!room) return showToast(`Rummet "${cleanCode}" blev ikke fundet.`, 'error');
-
-            const uid = currentUser?.uid || ('p_' + Math.random().toString(36).slice(2, 9));
-            const existingList = getPlayersArray(room);
-
-            // Rejoin if same uid or same name already exists in lobby
-            let myPlayer = room.players?.[uid] || existingList.find(p => p.name.toLowerCase() === cleanName.toLowerCase() && !p.isBot);
-            const playerId = myPlayer ? myPlayer.id : uid;
-
-            if (!myPlayer) {
-                const seatNum = existingList.length + 1;
-                const pos = computeCirclePosition(seatNum - 1, Math.max(seatNum, 8));
-                myPlayer = {
-                    id: playerId,
-                    seatNum,
-                    name: cleanName,
-                    isBot: false,
-                    role: ROLES.VILLAGER,
-                    isAlive: true,
-                    isSilenced: false,
-                    isMayor: false,
-                    isLover: false,
-                    x: pos.x,
-                    y: pos.y
-                };
-                await patchRoomData(cleanCode, {
-                    [`players.${playerId}`]: myPlayer
-                });
-            } else {
-                await patchRoomData(cleanCode, {
-                    [`players.${playerId}.name`]: cleanName
-                });
+            const btn = document.getElementById('btn-join-player');
+            const origLabel = btn ? btn.textContent : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Forbinder...';
             }
+            appState.isBusy = true;
 
-            SoundEngine.play('magic');
-            appState.roomCode = cleanCode;
-            appState.myPlayerId = playerId;
-            appState.cardFlipped = false;
-            appState.room = room;
-            appState.view = 'player';
-            subscribeToRoom(cleanCode, handleIncomingRoomData);
-            renderApp();
+            try {
+                // Retry Firebase init once if we fell back earlier
+                if (!useFirebase && GITHUB_FIREBASE_CONFIG.apiKey) {
+                    const retry = await initBackend();
+                    appState.backendMode = retry.mode;
+                }
+
+                const room = await fetchRoomOnce(cleanCode);
+                if (!room) {
+                    const hint = !useFirebase && lastBackendError ? ` (${lastBackendError})` : '';
+                    return showToast(`Rummet "${cleanCode}" blev ikke fundet.${hint}`, 'error');
+                }
+
+                const deviceUid = currentUser?.uid || getOrCreateDeviceUid();
+                const existingList = getPlayersArray(room);
+
+                // Rejoin if same device UID or same name already exists in the room
+                let myPlayer = room.players?.[deviceUid] || existingList.find(p => p.name.toLowerCase() === cleanName.toLowerCase() && !p.isBot);
+                const playerId = myPlayer ? myPlayer.id : deviceUid;
+
+                if (!myPlayer) {
+                    const seatNum = existingList.length + 1;
+                    const pos = computeCirclePosition(seatNum - 1, Math.max(seatNum, 8));
+                    myPlayer = {
+                        id: playerId,
+                        seatNum,
+                        name: cleanName,
+                        isBot: false,
+                        role: ROLES.VILLAGER,
+                        isAlive: true,
+                        isSilenced: false,
+                        isMayor: false,
+                        isLover: false,
+                        x: pos.x,
+                        y: pos.y
+                    };
+                    await patchRoomData(cleanCode, {
+                        [`players.${playerId}`]: myPlayer
+                    });
+                } else if (myPlayer.name !== cleanName) {
+                    myPlayer = { ...myPlayer, name: cleanName };
+                    await patchRoomData(cleanCode, {
+                        [`players.${playerId}.name`]: cleanName
+                    });
+                }
+
+                // Ensure local copy immediately includes myPlayer so UI renders right away
+                if (!room.players) room.players = {};
+                room.players[playerId] = myPlayer;
+
+                SoundEngine.play('magic');
+                appState.roomCode = cleanCode;
+                appState.myPlayerId = playerId;
+                appState.cardFlipped = false;
+                appState.room = room;
+                appState.view = 'player';
+
+                saveSession({
+                    view: 'player',
+                    roomCode: cleanCode,
+                    myPlayerId: playerId,
+                    playerName: cleanName
+                });
+
+                subscribeToRoom(cleanCode, handleIncomingRoomData);
+                renderApp();
+            } catch (err) {
+                console.error('joinRoomAsPlayer error:', err);
+                showToast('Kunne ikke deltage: ' + translateFirebaseError(err), 'error');
+            } finally {
+                appState.isBusy = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = origLabel || 'Træd Ind i Cirklen';
+                }
+            }
         }
 
         async function joinRoomAsDisplay(code, mode = 'tv') {
-            const cleanCode = (code || '').trim().toUpperCase();
+            const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
             if (!cleanCode) return showToast('Indtast rumkoden for at koble skærmen på.', 'warn');
-            const room = await fetchRoomOnce(cleanCode);
-            if (!room) return showToast(`Rummet "${cleanCode}" blev ikke fundet.`, 'error');
+            if (appState.isBusy) return;
+            appState.isBusy = true;
 
-            appState.roomCode = cleanCode;
-            appState.room = room;
-            appState.displayMode = mode;
-            appState.view = 'display';
-            subscribeToRoom(cleanCode, handleIncomingRoomData);
-            renderApp();
-            showToast(`Storskærm forbundet til rum ${cleanCode}`, 'success');
+            try {
+                const room = await fetchRoomOnce(cleanCode);
+                if (!room) return showToast(`Rummet "${cleanCode}" blev ikke fundet.`, 'error');
+
+                appState.roomCode = cleanCode;
+                appState.room = room;
+                appState.displayMode = mode;
+                appState.view = 'display';
+                saveSession({ view: 'display', roomCode: cleanCode, displayMode: mode });
+                subscribeToRoom(cleanCode, handleIncomingRoomData);
+                renderApp();
+                showToast(`Storskærm forbundet til rum ${cleanCode}`, 'success');
+            } catch (err) {
+                console.error('joinRoomAsDisplay error:', err);
+                showToast('Kunne ikke forbinde skærm: ' + translateFirebaseError(err), 'error');
+            } finally {
+                appState.isBusy = false;
+            }
+        }
+
+        /**
+         * Automatically restores the user's previous room/role after a page refresh!
+         */
+        async function tryRestoreSavedSession() {
+            const saved = loadSession();
+            if (!saved || !saved.roomCode || !saved.view || saved.view === 'portal') return false;
+
+            try {
+                const room = await fetchRoomOnce(saved.roomCode);
+                if (!room) {
+                    clearSession();
+                    return false;
+                }
+
+                if (saved.view === 'gm') {
+                    appState.roomCode = saved.roomCode;
+                    appState.room = room;
+                    appState.view = 'gm';
+                    subscribeToRoom(saved.roomCode, handleIncomingRoomData);
+                    showToast(`Velkommen tilbage til GM Studio (${saved.roomCode})`, 'success');
+                    return true;
+                }
+
+                if (saved.view === 'display') {
+                    appState.roomCode = saved.roomCode;
+                    appState.room = room;
+                    appState.displayMode = saved.displayMode || 'tv';
+                    appState.view = 'display';
+                    subscribeToRoom(saved.roomCode, handleIncomingRoomData);
+                    return true;
+                }
+
+                if (saved.view === 'player') {
+                    const list = getPlayersArray(room);
+                    const foundPlayer =
+                        (saved.myPlayerId && room.players?.[saved.myPlayerId]) ||
+                        (currentUser?.uid && room.players?.[currentUser.uid]) ||
+                        (saved.playerName && list.find(p => p.name.toLowerCase() === saved.playerName.toLowerCase() && !p.isBot));
+
+                    if (foundPlayer) {
+                        appState.roomCode = saved.roomCode;
+                        appState.myPlayerId = foundPlayer.id;
+                        appState.room = room;
+                        appState.view = 'player';
+                        appState.cardFlipped = false;
+                        subscribeToRoom(saved.roomCode, handleIncomingRoomData);
+                        showToast(`Genforbundet som ${foundPlayer.name} i rum ${saved.roomCode}`, 'success');
+                        return true;
+                    }
+                }
+            } catch (err) {
+                console.error('Restore session failed:', err);
+            }
+            return false;
         }
 
         function handleIncomingRoomData(roomData) {
             if (!roomData) return;
             appState.room = roomData;
 
-            // Adapt soundtrack & trigger synced sound cues on GM / Display
             if (appState.lastPhaseSeen !== roomData.phase) {
                 appState.lastPhaseSeen = roomData.phase;
                 SoundEngine.adaptToPhase(roomData.phase);
@@ -1293,7 +1568,6 @@
                 }
             }
 
-            // Do not interrupt active dragging on GM map
             if (appState.draggingPlayerId) return;
 
             renderCurrentViewContent();
@@ -1319,7 +1593,6 @@
             if (toAdd === 0) return showToast('Der er allerede nok spillere i rummet.', 'info');
 
             const updatedPlayers = { ...(room.players || {}) };
-            const finalCount = current.length + toAdd;
 
             for (let i = 0; i < toAdd; i++) {
                 const seatNum = current.length + i + 1;
@@ -1341,7 +1614,6 @@
                 };
             }
 
-            // Arrange all nicely in a circle
             const allList = Object.values(updatedPlayers).sort((a, b) => a.seatNum - b.seatNum);
             allList.forEach((p, idx) => {
                 const pos = computeCirclePosition(idx, allList.length);
@@ -1370,7 +1642,6 @@
                     const pos = computeCirclePosition(i, n);
                     x = pos.x; y = pos.y;
                 } else if (pattern === 'horseshoe') {
-                    // Open U-shape facing the front (bottom/top open)
                     const startDeg = 135;
                     const endDeg = 405;
                     const deg = n === 1 ? 270 : startDeg + (i / (n - 1)) * (endDeg - startDeg);
@@ -1414,7 +1685,6 @@
             if (s.enableHunter && rolePool.length < list.length) rolePool.push(ROLES.HUNTER);
             while (rolePool.length < list.length) rolePool.push(ROLES.VILLAGER);
 
-            // Fisher-Yates shuffle
             for (let i = rolePool.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [rolePool[i], rolePool[j]] = [rolePool[j], rolePool[i]];
@@ -1529,7 +1799,6 @@
                 });
             }
 
-            // Transitioning OUT of the last night role -> Resolve Night!
             const ordered = getPhasesForRoom(room);
             const curIdx = ordered.indexOf(room.phase);
             const nextInOrder = ordered[curIdx + 1];
@@ -1544,7 +1813,6 @@
                     log(`🔇 ${playersMap[na.silencerTarget].name} har fået stemmen forseglet i dag.`, 'text-sky-300');
                 }
 
-                // Resolve Wolf attack
                 if (na.werewolfTarget && playersMap[na.werewolfTarget]?.isAlive) {
                     const target = playersMap[na.werewolfTarget];
                     if (na.bodyguardTarget === target.id) {
@@ -1559,7 +1827,6 @@
                     }
                 }
 
-                // Resolve Witch poison
                 if (na.witchPoisonTarget && playersMap[na.witchPoisonTarget]?.isAlive) {
                     const res = computeKillConsequences(playersMap, na.witchPoisonTarget, 'Forgiftet af Heksens nattebryg');
                     deadThisTurn.push(...res.casualties);
@@ -1591,7 +1858,6 @@
                 });
             }
 
-            // Transitioning OUT of Day Voting -> Resolve Votes!
             if (room.phase === 'day_voting') {
                 const counts = {};
                 Object.entries(room.votes || {}).forEach(([voterId, targetId]) => {
@@ -1636,7 +1902,6 @@
                 return gmTransitionPhase('next_night', { players: playersMap, deadThisTurn, logs });
             }
 
-            // Normal advance to next phase in sequence
             if (nextInOrder) {
                 return gmTransitionPhase(nextInOrder, { logs });
             } else {
@@ -1702,7 +1967,6 @@
                 soundCue: { type: sType, seq: nextSeq }
             });
 
-            // Auto-act for any bot players in this phase (helpful for testing/mixed games)
             scheduleBotActionsForPhase(actualPhase);
         }
 
@@ -1748,7 +2012,6 @@
             showToast('Spillet er tilbage i lobbyen.', 'info');
         }
 
-        // Bot AI helper so solo testing or hybrid classes work effortlessly
         function scheduleBotActionsForPhase(phase) {
             setTimeout(async () => {
                 const room = appState.room;
@@ -1826,53 +2089,57 @@
 
             SoundEngine.play('click');
 
-            if (room.phase === 'night_cupid' && actor.role === ROLES.CUPID) {
-                let list = [...(room.nightActions?.cupidTargets || [])];
-                if (list.includes(targetId)) list = list.filter(id => id !== targetId);
-                else if (list.length < 2) list.push(targetId);
+            try {
+                if (room.phase === 'night_cupid' && actor.role === ROLES.CUPID) {
+                    let list = [...(room.nightActions?.cupidTargets || [])];
+                    if (list.includes(targetId)) list = list.filter(id => id !== targetId);
+                    else if (list.length < 2) list.push(targetId);
 
-                const updates = { 'nightActions.cupidTargets': list };
-                if (list.length === 2) {
-                    Object.values(room.players).forEach(p => {
-                        updates[`players.${p.id}.isLover`] = list.includes(p.id);
-                    });
-                    const n1 = room.players[list[0]]?.name;
-                    const n2 = room.players[list[1]]?.name;
-                    updates.logs = appendLogEntry(room, `💘 Amor har forbundet ${n1} og ${n2} i kærlighed!`, 'text-pink-300');
+                    const updates = { 'nightActions.cupidTargets': list };
+                    if (list.length === 2) {
+                        Object.values(room.players).forEach(p => {
+                            updates[`players.${p.id}.isLover`] = list.includes(p.id);
+                        });
+                        const n1 = room.players[list[0]]?.name;
+                        const n2 = room.players[list[1]]?.name;
+                        updates.logs = appendLogEntry(room, `💘 Amor har forbundet ${n1} og ${n2} i kærlighed!`, 'text-pink-300');
+                    }
+                    await patchRoomData(room.code, updates);
                 }
-                await patchRoomData(room.code, updates);
-            }
-            else if (room.phase === 'night_bodyguard' && actor.role === ROLES.BODYGUARD) {
-                if (room.nightActions?.lastBodyguardTarget === targetId) return showToast('Du kan ikke beskytte den samme to nætter i træk.', 'warn');
-                await patchRoomData(room.code, {
-                    'nightActions.bodyguardTarget': targetId,
-                    logs: appendLogEntry(room, `🛡 Livvagten valgte at beskytte ${target.name}.`, 'text-amber-300')
-                });
-            }
-            else if (room.phase === 'night_werewolf' && actor.role === ROLES.WEREWOLF) {
-                await patchRoomData(room.code, {
-                    [`nightActions.wolfPicks.${actorId}`]: targetId,
-                    'nightActions.werewolfTarget': targetId,
-                    logs: appendLogEntry(room, `🐺 Varulven ${actor.name} pegede på ${target.name}.`, 'text-red-400')
-                });
-            }
-            else if (room.phase === 'night_seer' && actor.role === ROLES.SEER) {
-                const isWolf = target.role === ROLES.WEREWOLF;
-                await patchRoomData(room.code, {
-                    'nightActions.seerTarget': targetId,
-                    logs: appendLogEntry(room, `🔮 Spåkonen så ${target.name} (${isWolf ? 'VARULV' : 'Uskyldig'}).`, 'text-purple-300')
-                });
-            }
-            else if (room.phase === 'night_silencer' && actor.role === ROLES.SILENCER) {
-                await patchRoomData(room.code, {
-                    'nightActions.silencerTarget': targetId,
-                    logs: appendLogEntry(room, `🔇 Tysseren forseglede ${target.name}s stemme.`, 'text-sky-300')
-                });
-            }
-            else if (room.phase === 'day_voting' && !actor.isSilenced) {
-                await patchRoomData(room.code, {
-                    [`votes.${actorId}`]: targetId
-                });
+                else if (room.phase === 'night_bodyguard' && actor.role === ROLES.BODYGUARD) {
+                    if (room.nightActions?.lastBodyguardTarget === targetId) return showToast('Du kan ikke beskytte den samme to nætter i træk.', 'warn');
+                    await patchRoomData(room.code, {
+                        'nightActions.bodyguardTarget': targetId,
+                        logs: appendLogEntry(room, `🛡 Livvagten valgte at beskytte ${target.name}.`, 'text-amber-300')
+                    });
+                }
+                else if (room.phase === 'night_werewolf' && actor.role === ROLES.WEREWOLF) {
+                    await patchRoomData(room.code, {
+                        [`nightActions.wolfPicks.${actorId}`]: targetId,
+                        'nightActions.werewolfTarget': targetId,
+                        logs: appendLogEntry(room, `🐺 Varulven ${actor.name} pegede på ${target.name}.`, 'text-red-400')
+                    });
+                }
+                else if (room.phase === 'night_seer' && actor.role === ROLES.SEER) {
+                    const isWolf = target.role === ROLES.WEREWOLF;
+                    await patchRoomData(room.code, {
+                        'nightActions.seerTarget': targetId,
+                        logs: appendLogEntry(room, `🔮 Spåkonen så ${target.name} (${isWolf ? 'VARULV' : 'Uskyldig'}).`, 'text-purple-300')
+                    });
+                }
+                else if (room.phase === 'night_silencer' && actor.role === ROLES.SILENCER) {
+                    await patchRoomData(room.code, {
+                        'nightActions.silencerTarget': targetId,
+                        logs: appendLogEntry(room, `🔇 Tysseren forseglede ${target.name}s stemme.`, 'text-sky-300')
+                    });
+                }
+                else if (room.phase === 'day_voting' && !actor.isSilenced) {
+                    await patchRoomData(room.code, {
+                        [`votes.${actorId}`]: targetId
+                    });
+                }
+            } catch (err) {
+                showToast('Handling fejlede: ' + translateFirebaseError(err), 'error');
             }
         }
 
@@ -1881,11 +2148,15 @@
             if (!room || room.nightActions?.witchHealUsed || !room.nightActions?.werewolfTarget) return;
             const victim = room.players?.[room.nightActions.werewolfTarget];
             SoundEngine.play('magic');
-            await patchRoomData(room.code, {
-                'nightActions.witchHealUsed': true,
-                'nightActions.witchHealThisNight': true,
-                logs: appendLogEntry(room, `🧪 Heksen reddede ${victim?.name || 'offeret'} med Livseliksiren!`, 'text-emerald-300')
-            });
+            try {
+                await patchRoomData(room.code, {
+                    'nightActions.witchHealUsed': true,
+                    'nightActions.witchHealThisNight': true,
+                    logs: appendLogEntry(room, `🧪 Heksen reddede ${victim?.name || 'offeret'} med Livseliksiren!`, 'text-emerald-300')
+                });
+            } catch (err) {
+                showToast('Kunne ikke bruge eliksir: ' + translateFirebaseError(err), 'error');
+            }
         }
 
         async function submitWitchPoison(witchId, targetId) {
@@ -1893,11 +2164,15 @@
             if (!room || room.nightActions?.witchPoisonUsed) return;
             const target = room.players?.[targetId];
             SoundEngine.play('wolf');
-            await patchRoomData(room.code, {
-                'nightActions.witchPoisonUsed': true,
-                'nightActions.witchPoisonTarget': targetId,
-                logs: appendLogEntry(room, `☠ Heksen kastede sin Dødsgift på ${target?.name}!`, 'text-red-400')
-            });
+            try {
+                await patchRoomData(room.code, {
+                    'nightActions.witchPoisonUsed': true,
+                    'nightActions.witchPoisonTarget': targetId,
+                    logs: appendLogEntry(room, `☠ Heksen kastede sin Dødsgift på ${target?.name}!`, 'text-red-400')
+                });
+            } catch (err) {
+                showToast('Kunne ikke bruge gift: ' + translateFirebaseError(err), 'error');
+            }
         }
 
         async function submitHunterRevenge(hunterId, targetId) {
@@ -1907,7 +2182,7 @@
             const target = playersMap[targetId];
             if (!target || !target.isAlive) return;
 
-            const res = computeKillConsequences(playersMap, targetId, 'Ramte af Jægerens sidste sølvpil 🏹');
+            const res = computeKillConsequences(playersMap, targetId, 'Ramt af Jægerens sidste sølvpil 🏹');
             const updatedDead = [...(room.deadThisTurn || []), ...res.casualties];
             SoundEngine.play('gong');
             AmbientCanvas.triggerLightning();
@@ -1950,6 +2225,13 @@
                         </p>
                     </div>
 
+                    ${lastBackendError ? `
+                        <div class="w-full mb-4 px-4 py-3 rounded-2xl bg-red-950/70 border border-red-500/50 text-xs text-red-200 animate-pop-in">
+                            <div class="font-bold text-red-300 mb-0.5">Firebase-forbindelse fejlede:</div>
+                            <div>${escapeHtml(lastBackendError)}</div>
+                        </div>
+                    ` : ''}
+
                     <!-- PRIMARY FOCUS: BIG JOIN GAME CARD -->
                     <div class="arcane-panel rounded-3xl p-6 sm:p-8 w-full border-amber-500/45 shadow-[0_24px_70px_rgba(0,0,0,0.92),0_0_50px_rgba(212,175,55,0.08)] animate-pop-in">
                         <div class="text-center mb-6">
@@ -1962,7 +2244,7 @@
                                 <label for="input-player-code" class="text-[11px] font-mono-tech uppercase tracking-[0.2em] text-amber-300/90 block mb-1.5 text-center">
                                     Rumkode
                                 </label>
-                                <input id="input-player-code" maxlength="6" autocomplete="off" placeholder="F.eks. W7K2"
+                                <input id="input-player-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="F.eks. W7K2"
                                        class="w-full bg-black/75 border-2 border-amber-500/45 focus:border-amber-400 rounded-2xl px-4 py-4 text-center font-mono-tech text-2xl sm:text-3xl font-black tracking-[0.35em] uppercase text-amber-200 placeholder:text-gray-700 placeholder:tracking-[0.2em] focus:outline-none shadow-inner transition-colors">
                             </div>
 
@@ -1970,12 +2252,12 @@
                                 <label for="input-player-name" class="text-[11px] font-mono-tech uppercase tracking-[0.2em] text-gray-400 block mb-1.5 text-center">
                                     Dit Navn
                                 </label>
-                                <input id="input-player-name" maxlength="18" autocomplete="off" placeholder="Skriv dit navn..."
+                                <input id="input-player-name" maxlength="18" autocomplete="name" placeholder="Skriv dit navn..."
                                        class="w-full bg-black/75 border border-white/15 focus:border-amber-400 rounded-2xl px-4 py-3.5 text-center text-base sm:text-lg font-medium text-white placeholder:text-gray-600 focus:outline-none transition-colors">
                             </div>
                         </div>
 
-                        <button id="btn-join-player" class="mt-6 w-full py-4 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:brightness-110 active:scale-[0.99] text-black font-cinzel font-black text-sm sm:text-base tracking-[0.2em] uppercase shadow-[0_0_32px_rgba(245,158,11,0.38)] transition-all">
+                        <button id="btn-join-player" class="mt-6 w-full py-4 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-black font-cinzel font-black text-sm sm:text-base tracking-[0.2em] uppercase shadow-[0_0_32px_rgba(245,158,11,0.38)] transition-all">
                             Træd Ind i Cirklen
                         </button>
                     </div>
@@ -2029,12 +2311,12 @@
                                 </div>
                             </div>
 
-                            <!-- Sync & Firebase Config Footer inside drawer -->
+                            <!-- Sync Status Footer inside drawer -->
                             <div class="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-[10px] font-mono-tech text-gray-500">
                                 <div class="flex items-center gap-2">
                                     ${syncDot}
                                     <span>•</span>
-                                    <span>ID: <span class="text-gray-400 select-all">${currentUser?.uid || '...'}</span></span>
+                                    <span>ID: <span class="text-gray-400 select-all">${escapeHtml(currentUser?.uid || '...')}</span></span>
                                 </div>
                                 ${!useFirebase ? `
                                     <button id="btn-open-fb-cfg" class="text-amber-300/80 hover:text-amber-200 underline">
@@ -2047,7 +2329,6 @@
                 </div>
             `;
 
-            // Toggle hidden host/display panel
             const toggleBtn = document.getElementById('btn-toggle-host-panel');
             const hostPanel = document.getElementById('portal-host-panel');
             const chevron = document.getElementById('host-chevron');
@@ -2056,7 +2337,6 @@
                 if (chevron) chevron.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
             };
 
-            // Bind Portal Events
             const submitJoin = () => joinRoomAsPlayer(
                 document.getElementById('input-player-code').value,
                 document.getElementById('input-player-name').value
@@ -2074,7 +2354,7 @@
             if (fbBtn) {
                 fbBtn.onclick = () => {
                     showModal('Indsæt Firebase Konfiguration', `
-                        <p class="text-xs text-gray-400">Indsæt din Firebase web-app JSON her for at teste cloud-forbindelsen med det samme, eller læg den fast i <code class="text-amber-300">GITHUB_FIREBASE_CONFIG</code> i HTML-filen før upload til GitHub.</p>
+                        <p class="text-xs text-gray-400">Indsæt din Firebase web-app JSON her for at forbinde til cloud-databasen.</p>
                         <textarea id="fb-json-input" rows="6" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full bg-black/80 border border-amber-500/35 rounded-xl p-2.5 font-mono-tech text-xs text-amber-200 focus:outline-none"></textarea>
                     `, [
                         { label: 'Annuller' },
@@ -2108,7 +2388,7 @@
                 });
             }
 
-            lucide.createIcons({ root });
+            safeCreateIcons(root);
         }
 
         /* ============================================================================
@@ -2119,16 +2399,20 @@
             root.innerHTML = `
                 <!-- GM Top Master Bar -->
                 <header class="arcane-panel border-x-0 border-t-0 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-40">
-                        <button id="gm-btn-preview-phone" class="rune-btn px-3 py-1.5 rounded-xl text-[11px] font-mono-tech text-amber-200 flex items-center gap-1.5" title="Se og afprøv spillet som en spiller">
-                            <i data-lucide="smartphone" class="w-3.5 h-3.5 text-amber-400"></i>
-                            <span>Mobil-visning</span>
+                    <div class="flex items-center gap-3">
+                        <button id="gm-btn-home" class="rune-btn p-2 rounded-xl text-gray-300" title="Forlad rum">
+                            <i data-lucide="home" class="w-4 h-4"></i>
                         </button>
                         <div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-display font-black text-lg tracking-[0.18em] text-amber-300">GM STUDIO</span>
                                 <button id="gm-copy-code" class="px-2.5 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 font-mono-tech text-xs font-bold text-amber-200 tracking-widest flex items-center gap-1.5" title="Klik for at kopiere rumkoden">
-                                    <span>KODE: <b id="gm-code-text">${appState.roomCode}</b></span>
+                                    <span>KODE: <b id="gm-code-text">${escapeHtml(appState.roomCode)}</b></span>
                                     <i data-lucide="copy" class="w-3 h-3"></i>
+                                </button>
+                                <button id="gm-copy-link" class="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-amber-500/20 border border-white/15 font-mono-tech text-[10px] text-gray-300 hover:text-amber-200 flex items-center gap-1" title="Kopiér direkte invitationslink med rumkode">
+                                    <i data-lucide="link" class="w-3 h-3"></i>
+                                    <span>Del Link</span>
                                 </button>
                             </div>
                             <div class="text-[10px] font-mono-tech text-gray-400 flex items-center gap-2">
@@ -2150,9 +2434,9 @@
                             <i data-lucide="tv" class="w-3.5 h-3.5 text-sky-400"></i>
                             <span>Storskærm</span>
                         </button>
-                        <button id="gm-btn-preview-phone" class="rune-btn px-3 py-1.5 rounded-xl text-[11px] font-mono-tech text-amber-200 flex items-center gap-1.5" title="Se og afprøv 3D-kortet som enhver spiller">
+                        <button id="gm-btn-preview-phone" class="rune-btn px-3 py-1.5 rounded-xl text-[11px] font-mono-tech text-amber-200 flex items-center gap-1.5" title="Se og afprøv spillet som en spiller">
                             <i data-lucide="smartphone" class="w-3.5 h-3.5 text-amber-400"></i>
-                            <span>3D Mobil-Preview</span>
+                            <span>Mobil-visning</span>
                         </button>
                         <button id="gm-btn-settings" class="rune-btn px-3 py-1.5 rounded-xl text-[11px] font-mono-tech text-gray-200 flex items-center gap-1.5">
                             <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
@@ -2181,17 +2465,14 @@
 
                         <!-- Interactive Arena Surface -->
                         <div id="gm-map-arena" class="flex-1 relative overflow-hidden bg-phase-night transition-colors duration-700 select-none">
-                            <!-- Tactical Rune Compass & Live Action Beams SVG -->
                             <svg id="gm-map-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" class="absolute inset-0 w-full h-full pointer-events-none z-10"></svg>
-                            <!-- Draggable Player Nodes Layer -->
                             <div id="gm-map-nodes" class="absolute inset-0 z-20"></div>
-                            <!-- Empty State Hint -->
                             <div id="gm-map-empty" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
                                 <div class="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-400/35 flex items-center justify-center mb-3">
                                     <i data-lucide="users" class="w-8 h-8 text-amber-300"></i>
                                 </div>
-                                <div class="font-cinzel font-bold text-lg text-amber-100">Rumkode: <span class="text-amber-400 font-mono-tech">${appState.roomCode}</span></div>
-                                <p class="text-xs text-gray-400 max-w-xs mt-1">Spillerne åbner siden på deres telefon og taster koden — eller klik "+ Fyld 8 Bots" til højre for at teste med det samme!</p>
+                                <div class="font-cinzel font-bold text-lg text-amber-100">Rumkode: <span class="text-amber-400 font-mono-tech">${escapeHtml(appState.roomCode)}</span></div>
+                                <p class="text-xs text-gray-400 max-w-xs mt-1">Spillerne åbner siden på deres telefon og taster koden — eller klik "+ Fyld til 8" til højre for at teste med det samme!</p>
                             </div>
                         </div>
 
@@ -2269,12 +2550,12 @@
                 </main>
             `;
 
-            // Wire GM static header & toolbar events
-            document.getElementById('gm-btn-home').onclick = () => {
-                appState.view = 'portal';
-                renderApp();
-            };
+            document.getElementById('gm-btn-home').onclick = confirmLeaveRoom;
             document.getElementById('gm-copy-code').onclick = () => copyTextToClipboard(appState.roomCode);
+            document.getElementById('gm-copy-link').onclick = () => {
+                const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(appState.roomCode)}`;
+                copyTextToClipboard(url, 'Direkte invitationslink kopieret!');
+            };
             document.getElementById('gm-btn-music').onclick = () => {
                 const on = SoundEngine.toggleMusic();
                 document.getElementById('gm-music-lbl').textContent = `Musik: ${on ? 'SPILLER' : 'FRA'}`;
@@ -2308,7 +2589,7 @@
                 };
             });
 
-            lucide.createIcons({ root });
+            safeCreateIcons(root);
             updateGMContent();
         }
 
@@ -2319,7 +2600,6 @@
             const alive = getAlivePlayers(room);
             const na = room.nightActions || {};
 
-            // Update Header Status
             const phPill = document.getElementById('gm-phase-pill');
             const rdPill = document.getElementById('gm-round-pill');
             const alCnt = document.getElementById('gm-alive-counter');
@@ -2347,18 +2627,16 @@
                 else arena.classList.add('bg-phase-night');
             }
 
-            // Render Interactive Map (SVG Beams + Draggable Nodes)
             renderInteractiveMap('gm-map-svg', 'gm-map-nodes', true, true);
             const emptyHint = document.getElementById('gm-map-empty');
             if (emptyHint) emptyHint.classList.toggle('hidden', list.length > 0);
 
-            // Render Gudeblik Matrix
             const gBox = document.getElementById('gm-gudeblik-box');
             if (gBox) {
-                const wolfT = room.players?.[na.werewolfTarget]?.name || '—';
-                const bgT = room.players?.[na.bodyguardTarget]?.name || '—';
-                const seerT = room.players?.[na.seerTarget]?.name || '—';
-                const silT = room.players?.[na.silencerTarget]?.name || '—';
+                const wolfT = escapeHtml(room.players?.[na.werewolfTarget]?.name || '—');
+                const bgT = escapeHtml(room.players?.[na.bodyguardTarget]?.name || '—');
+                const seerT = escapeHtml(room.players?.[na.seerTarget]?.name || '—');
+                const silT = escapeHtml(room.players?.[na.silencerTarget]?.name || '—');
                 const voteCount = Object.keys(room.votes || {}).length;
                 const ableVoters = alive.filter(p => !p.isSilenced).length;
 
@@ -2390,10 +2668,9 @@
                         </div>
                     </div>
                 `;
-                lucide.createIcons({ root: gBox });
+                safeCreateIcons(gBox);
             }
 
-            // Render Player Roster
             const rList = document.getElementById('gm-roster-list');
             if (rList) {
                 if (!list.length) {
@@ -2401,25 +2678,26 @@
                 } else {
                     rList.innerHTML = list.map(p => {
                         const rm = ROLE_META[p.role] || ROLE_META[ROLES.VILLAGER];
+                        const safeName = escapeHtml(p.name);
                         return `
                             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/55 border border-white/10 hover:border-amber-500/35 transition-colors">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <span class="w-2 h-2 rounded-full shrink-0 ${p.isAlive ? 'bg-emerald-400' : 'bg-red-600'}"></span>
-                                    <span class="font-cinzel font-bold text-xs truncate ${p.isAlive ? 'text-white' : 'line-through text-red-400/75'}">${p.name}</span>
+                                    <span class="font-cinzel font-bold text-xs truncate ${p.isAlive ? 'text-white' : 'line-through text-red-400/75'}">${safeName}</span>
                                     ${p.isBot ? '<span class="text-[9px] font-mono-tech px-1 rounded bg-white/10 text-gray-400">BOT</span>' : ''}
                                     ${p.isMayor ? '<span title="Borgmester (x2)">👑</span>' : ''}
                                     ${p.isLover ? '<span class="text-pink-400" title="Forelsket">♥</span>' : ''}
                                     ${p.isSilenced ? '<span class="text-sky-400" title="Tysset">🔇</span>' : ''}
                                 </div>
                                 <div class="flex items-center gap-1 shrink-0">
-                                    <select data-role-player="${p.id}" class="gm-role-sel bg-black/80 border ${rm.badge} rounded-lg px-1.5 py-0.5 text-[10px] font-mono-tech focus:outline-none">
+                                    <select data-role-player="${escapeHtml(p.id)}" class="gm-role-sel bg-black/80 border ${rm.badge} rounded-lg px-1.5 py-0.5 text-[10px] font-mono-tech focus:outline-none">
                                         ${Object.entries(ROLE_META).map(([rKey, meta]) => `<option value="${rKey}" ${p.role === rKey ? 'selected' : ''}>${meta.title}</option>`).join('')}
                                     </select>
-                                    <button data-preview-p="${p.id}" class="gm-preview-p p-1 rounded-lg bg-white/5 hover:bg-amber-500/20 text-amber-300" title="Åbn spillerens visning">
+                                    <button data-preview-p="${escapeHtml(p.id)}" class="gm-preview-p p-1 rounded-lg bg-white/5 hover:bg-amber-500/20 text-amber-300" title="Åbn spillerens visning">
                                         <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
                                     </button>
-                                    <button data-mayor-p="${p.id}" class="gm-mayor-p px-1.5 py-0.5 rounded-lg bg-white/5 hover:bg-amber-500/25 text-[11px]" title="Gør til Borgmester">👑</button>
-                                    <button data-kill-p="${p.id}" class="gm-kill-p px-2 py-0.5 rounded-lg text-[10px] font-mono-tech ${p.isAlive ? 'bg-red-950/70 text-red-300 hover:bg-red-700/70' : 'bg-emerald-950/70 text-emerald-300 hover:bg-emerald-800/70'}">
+                                    <button data-mayor-p="${escapeHtml(p.id)}" class="gm-mayor-p px-1.5 py-0.5 rounded-lg bg-white/5 hover:bg-amber-500/25 text-[11px]" title="Gør til Borgmester">👑</button>
+                                    <button data-kill-p="${escapeHtml(p.id)}" class="gm-kill-p px-2 py-0.5 rounded-lg text-[10px] font-mono-tech ${p.isAlive ? 'bg-red-950/70 text-red-300 hover:bg-red-700/70' : 'bg-emerald-950/70 text-emerald-300 hover:bg-emerald-800/70'}">
                                         ${p.isAlive ? 'Dræb' : 'Lev'}
                                     </button>
                                 </div>
@@ -2466,15 +2744,14 @@
                             }
                         };
                     });
-                    lucide.createIcons({ root: rList });
+                    safeCreateIcons(rList);
                 }
             }
 
-            // Render Logs
             const logList = document.getElementById('gm-log-list');
             if (logList) {
                 logList.innerHTML = (room.logs || []).map(l =>
-                    `<div><span class="text-gray-600">[${l.time}]</span> <span class="${l.cls || 'text-gray-300'}">${l.text}</span></div>`
+                    `<div><span class="text-gray-600">[${escapeHtml(l.time)}]</span> <span class="${l.cls || 'text-gray-300'}">${escapeHtml(l.text)}</span></div>`
                 ).join('');
             }
         }
@@ -2492,7 +2769,6 @@
             const na = room.nightActions || {};
             const isNight = room.phase.startsWith('night');
 
-            // 1. Compute Vote Tallies
             const voteTallies = {};
             if (room.phase === 'day_voting') {
                 Object.entries(room.votes || {}).forEach(([vId, tId]) => {
@@ -2503,12 +2779,10 @@
                 });
             }
 
-            // 2. Build SVG Background Compass + Live Action Beams
             let beams = '';
             const px = (p) => (p.x ?? 50) * 10;
             const py = (p) => (p.y ?? 50) * 10;
 
-            // Lovers bond
             if (showSecretRoles && na.cupidTargets?.length === 2) {
                 const p1 = room.players?.[na.cupidTargets[0]];
                 const p2 = room.players?.[na.cupidTargets[1]];
@@ -2517,7 +2791,6 @@
                 }
             }
 
-            // Werewolf target beams
             if (na.werewolfTarget && (showSecretRoles || room.phase === 'night_werewolf')) {
                 const target = room.players?.[na.werewolfTarget];
                 if (target) {
@@ -2527,7 +2800,6 @@
                 }
             }
 
-            // Seer beam
             if (na.seerTarget && showSecretRoles) {
                 const target = room.players?.[na.seerTarget];
                 const seer = getAlivePlayers(room, ROLES.SEER)[0];
@@ -2536,7 +2808,6 @@
                 }
             }
 
-            // Day Voting Beams
             if (room.phase === 'day_voting') {
                 Object.entries(room.votes || {}).forEach(([vId, tId]) => {
                     const v = room.players?.[vId];
@@ -2566,7 +2837,6 @@
                 ${beams}
             `;
 
-            // 3. Render Player Seat Nodes at their (x%, y%) coordinates
             nodesEl.innerHTML = list.map(p => {
                 const rm = ROLE_META[p.role] || ROLE_META[ROLES.VILLAGER];
                 const isWolfTarget = na.werewolfTarget === p.id && (showSecretRoles || room.phase === 'night_werewolf');
@@ -2584,32 +2854,27 @@
 
                 return `
                     <div class="gm-seat-node ${isDraggable ? 'cursor-grab' : ''}"
-                         data-seat-id="${p.id}"
+                         data-seat-id="${escapeHtml(p.id)}"
                          style="left:${p.x ?? 50}%; top:${p.y ?? 50}%;">
                         <div class="relative flex flex-col items-center">
-                            
-                            <!-- Incoming Vote Counter Badge -->
                             ${vCount > 0 ? `
                                 <div class="absolute -top-6 px-2 py-0.5 rounded-full bg-amber-400 text-black font-mono-tech font-black text-xs shadow-[0_0_15px_rgba(245,158,11,0.8)] animate-bounce">
                                     🔥 ${vCount}
                                 </div>
                             ` : ''}
 
-                            <!-- Stone Token -->
                             <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#1f2334] via-[#10121c] to-[#06070c] border-2 ${ringCls} flex flex-col items-center justify-center relative shadow-2xl">
                                 <span class="font-mono-tech text-[10px] text-gray-400">#${p.seatNum}</span>
-                                <span class="font-cinzel font-bold text-[11px] sm:text-xs text-white truncate max-w-[54px] px-0.5 ${!p.isAlive ? 'line-through text-red-400' : ''}">${p.name}</span>
+                                <span class="font-cinzel font-bold text-[11px] sm:text-xs text-white truncate max-w-[54px] px-0.5 ${!p.isAlive ? 'line-through text-red-400' : ''}">${escapeHtml(p.name)}</span>
 
                                 ${!p.isAlive ? `<div class="absolute inset-0 bg-red-950/55 rounded-2xl flex items-center justify-center"><i data-lucide="skull" class="w-6 h-6 text-red-400"></i></div>` : ''}
 
-                                <!-- Corner Status Badges -->
                                 ${p.isMayor && p.isAlive ? `<span class="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-black border border-amber-400 flex items-center justify-center text-[10px]" title="Borgmester">👑</span>` : ''}
                                 ${p.isLover && showSecretRoles ? `<span class="absolute -top-2 -left-2 w-5 h-5 rounded-full bg-pink-950 border border-pink-400 flex items-center justify-center text-[10px] text-pink-300" title="Forelsket">♥</span>` : ''}
                                 ${isGuardTarget && p.isAlive ? `<span class="absolute -bottom-2 -left-2 w-5 h-5 rounded-full bg-amber-950 border border-amber-400 flex items-center justify-center text-[10px]" title="Beskyttet">🛡</span>` : ''}
                                 ${p.isSilenced && p.isAlive && !isNight ? `<span class="absolute -bottom-2 -right-2 w-5 h-5 rounded-full bg-sky-950 border border-sky-400 flex items-center justify-center text-[10px]" title="Tysset">🔇</span>` : ''}
                             </div>
 
-                            <!-- Role Pill under token (GM or Reveal) -->
                             ${showRoleTag ? `
                                 <span class="mt-1 px-1.5 py-0.5 rounded-md border text-[9px] font-mono-tech uppercase tracking-wider shadow-lg ${rm.badge}">
                                     ${rm.title}
@@ -2620,9 +2885,8 @@
                 `;
             }).join('');
 
-            lucide.createIcons({ root: nodesEl });
+            safeCreateIcons(nodesEl);
 
-            // 4. Attach Smooth Pointer Drag-and-Drop on GM Map
             if (isDraggable) {
                 const arena = nodesEl.parentElement;
                 nodesEl.querySelectorAll('.gm-seat-node').forEach(node => {
@@ -2651,7 +2915,6 @@
                             node.classList.remove('dragging');
                             appState.draggingPlayerId = null;
 
-                            // Persist exact new coordinates to Firestore so spectator maps sync live!
                             await patchRoomData(room.code, {
                                 [`players.${pid}.x`]: Math.round(latestX * 10) / 10,
                                 [`players.${pid}.y`]: Math.round(latestY * 10) / 10
@@ -2666,14 +2929,14 @@
         }
 
         /* ============================================================================
-         * 13. VIEW 3: PLAYER PHONE EXPERIENCE WITH 3D FLIPPABLE TAROT CARD
+         * 13. VIEW 3: PLAYER PHONE EXPERIENCE WITH FLIPPABLE ROLE CARD
          * ============================================================================ */
         function buildPlayerPhoneHTML(playerId, isCompactDrawer = false) {
             const room = appState.room;
             if (!room) return '';
             const me = room.players?.[playerId];
             if (!me) {
-                return `<div class="flex-1 flex items-center justify-center text-center text-gray-400 text-sm p-6">Spilleren blev ikke fundet i rummet.</div>`;
+                return `<div class="flex-1 flex items-center justify-center text-center text-gray-400 text-sm p-6">Forbinder til din plads i cirklen...</div>`;
             }
 
             const rm = ROLE_META[me.role] || ROLE_META[ROLES.VILLAGER];
@@ -2684,12 +2947,11 @@
             const partner = me.isLover ? getPlayersArray(room).find(p => p.isLover && p.id !== me.id) : null;
             const packMates = me.role === ROLES.WEREWOLF ? getPlayersArray(room).filter(p => p.role === ROLES.WEREWOLF && p.id !== me.id) : [];
 
-            // 1. Build 3D Flippable Tarot Role Card (Always available to peek & hide!)
             const cardHTML = `
                 <div class="tarot-scene ${isCompactDrawer ? 'compact' : ''} my-2">
                     <div class="tarot-card-3d ${appState.cardFlipped ? 'is-flipped' : ''}" data-flip-card="1">
                         
-                        <!-- FRONT FACE: HIDDEN MYSTIC BACK OF TAROT CARD -->
+                        <!-- FRONT FACE: HIDDEN CARD BACK -->
                         <div class="tarot-face tarot-front tarot-shimmer flex flex-col items-center justify-between p-4 text-center">
                             <div class="w-full flex items-center justify-between text-[9px] font-mono-tech text-amber-400/70 tracking-widest">
                                 <span>✦ #${me.seatNum}</span>
@@ -2706,7 +2968,7 @@
                                     </svg>
                                     <i data-lucide="moon-star" class="w-7 h-7 text-amber-300 absolute"></i>
                                 </div>
-                                <div class="font-cinzel font-bold text-base text-amber-100 tracking-wider">${me.name}</div>
+                                <div class="font-cinzel font-bold text-base text-amber-100 tracking-wider">${escapeHtml(me.name)}</div>
                                 <div class="text-[10px] font-mono-tech uppercase tracking-[0.22em] text-amber-400/75 mt-1">
                                     ${room.phase === 'lobby' ? 'Afventer rolletildeling' : 'Tryk for at vende kortet'}
                                 </div>
@@ -2736,13 +2998,13 @@
 
                                 ${packMates.length > 0 ? `
                                     <div class="mt-2 px-2.5 py-1 rounded-lg bg-red-950/80 border border-red-500/50 text-[10px] font-mono-tech text-red-200">
-                                        🐺 Flok: <b>${packMates.map(w => w.name).join(', ')}</b>
+                                        🐺 Flok: <b>${packMates.map(w => escapeHtml(w.name)).join(', ')}</b>
                                     </div>
                                 ` : ''}
 
                                 ${partner ? `
                                     <div class="mt-1.5 px-2.5 py-1 rounded-lg bg-pink-950/80 border border-pink-500/50 text-[10px] font-mono-tech text-pink-200">
-                                        ♥ Forelsket i <b>${partner.name}</b>
+                                        ♥ Forelsket i <b>${escapeHtml(partner.name)}</b>
                                     </div>
                                 ` : ''}
                             </div>
@@ -2756,16 +3018,15 @@
                 </div>
             `;
 
-            // 2. Build Context-Aware Phase Action Panel
             let actionHTML = '';
 
             if (room.phase === 'lobby') {
                 actionHTML = `
                     <div class="arcane-panel rounded-2xl p-4 text-center space-y-2">
                         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[11px] font-mono-tech">
-                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Forbundet til Rum ${room.code}
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Forbundet til Rum ${escapeHtml(room.code)}
                         </div>
-                        <div class="font-cinzel font-bold text-base text-white">Velkommen, ${me.name}!</div>
+                        <div class="font-cinzel font-bold text-base text-white">Velkommen, ${escapeHtml(me.name)}!</div>
                         <p class="text-xs text-gray-400">
                             ${getPlayersArray(room).length} spillere er klar i cirklen. Når Game Master starter spillet, kan du vende dit kort og se din hemmelige rolle.
                         </p>
@@ -2792,8 +3053,8 @@
                         </div>
                         <div class="grid grid-cols-2 gap-2">
                             ${aliveOthers.map(p => `
-                                <button data-hunter-shot="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex items-center justify-between border-orange-500/50">
-                                    <span class="font-cinzel font-bold text-xs text-orange-100">${p.name}</span>
+                                <button data-hunter-shot="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex items-center justify-between border-orange-500/50">
+                                    <span class="font-cinzel font-bold text-xs text-orange-100">${escapeHtml(p.name)}</span>
                                     <i data-lucide="crosshair" class="w-3.5 h-3.5 text-orange-400"></i>
                                 </button>
                             `).join('')}
@@ -2809,8 +3070,8 @@
                         <div class="grid grid-cols-2 gap-2">
                             ${alive.map(p => {
                                 const sel = picks.includes(p.id);
-                                return `<button data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-blood' : ''}">
-                                    <span class="font-cinzel text-xs font-bold text-pink-100">${p.name}</span>
+                                return `<button data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-blood' : ''}">
+                                    <span class="font-cinzel text-xs font-bold text-pink-100">${escapeHtml(p.name)}</span>
                                     <span>${sel ? '♥' : ''}</span>
                                 </button>`;
                             }).join('')}
@@ -2826,8 +3087,8 @@
                             ${alive.map(p => {
                                 const sel = na.bodyguardTarget === p.id;
                                 const locked = na.lastBodyguardTarget === p.id;
-                                return `<button ${locked ? 'disabled' : ''} data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-gold' : ''} ${locked ? 'opacity-35' : ''}">
-                                    <span class="font-cinzel text-xs font-bold text-amber-100">${p.name}</span>
+                                return `<button ${locked ? 'disabled' : ''} data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-gold' : ''} ${locked ? 'opacity-35' : ''}">
+                                    <span class="font-cinzel text-xs font-bold text-amber-100">${escapeHtml(p.name)}</span>
                                     <span class="text-[10px]">${sel ? '🛡' : (locked ? 'Sidst' : '')}</span>
                                 </button>`;
                             }).join('')}
@@ -2843,10 +3104,10 @@
                         <div class="grid grid-cols-2 gap-2">
                             ${alive.filter(p => p.role !== ROLES.WEREWOLF).map(p => {
                                 const sel = na.werewolfTarget === p.id;
-                                const pickers = Object.entries(wolfPicks).filter(([, t]) => t === p.id).map(([wId]) => room.players?.[wId]?.name).filter(Boolean);
-                                return `<button data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex flex-col ${sel ? 'active-blood' : ''}">
+                                const pickers = Object.entries(wolfPicks).filter(([, t]) => t === p.id).map(([wId]) => escapeHtml(room.players?.[wId]?.name)).filter(Boolean);
+                                return `<button data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex flex-col ${sel ? 'active-blood' : ''}">
                                     <div class="flex justify-between items-center w-full">
-                                        <span class="font-cinzel text-xs font-bold text-white">${p.name}</span>
+                                        <span class="font-cinzel text-xs font-bold text-white">${escapeHtml(p.name)}</span>
                                         <span>${sel ? '🩸' : ''}</span>
                                     </div>
                                     ${pickers.length ? `<span class="text-[9px] font-mono-tech text-red-300 mt-0.5">${pickers.join(', ')}</span>` : ''}
@@ -2863,14 +3124,14 @@
                         ${seen ? `
                             <div class="p-3 rounded-xl text-center border ${seen.role === ROLES.WEREWOLF ? 'bg-red-950/75 border-red-500 text-red-200' : 'bg-emerald-950/75 border-emerald-500 text-emerald-200'} animate-pop-in">
                                 <div class="text-[10px] font-mono-tech uppercase">Krystalkuglens Syn:</div>
-                                <div class="font-cinzel font-black text-base mt-0.5">${seen.name} er ${seen.role === ROLES.WEREWOLF ? '🐺 VARULV!' : '✨ USKYLDIG'}</div>
+                                <div class="font-cinzel font-black text-base mt-0.5">${escapeHtml(seen.name)} er ${seen.role === ROLES.WEREWOLF ? '🐺 VARULV!' : '✨ USKYLDIG'}</div>
                             </div>
                         ` : `<div class="text-center font-mono-tech text-xs text-purple-300 uppercase">🔮 Vælg én spiller at se i nat</div>`}
                         <div class="grid grid-cols-2 gap-2">
                             ${aliveOthers.map(p => {
                                 const sel = na.seerTarget === p.id;
-                                return `<button ${na.seerTarget ? 'disabled' : ''} data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-violet' : ''} ${na.seerTarget && !sel ? 'opacity-40' : ''}">
-                                    <span class="font-cinzel text-xs font-bold text-purple-100">${p.name}</span>
+                                return `<button ${na.seerTarget ? 'disabled' : ''} data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-violet' : ''} ${na.seerTarget && !sel ? 'opacity-40' : ''}">
+                                    <span class="font-cinzel text-xs font-bold text-purple-100">${escapeHtml(p.name)}</span>
                                     <span>${sel ? '👁' : ''}</span>
                                 </button>`;
                             }).join('')}
@@ -2885,8 +3146,8 @@
                         <div class="grid grid-cols-2 gap-2">
                             ${aliveOthers.map(p => {
                                 const sel = na.silencerTarget === p.id;
-                                return `<button data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-violet' : ''}">
-                                    <span class="font-cinzel text-xs font-bold text-sky-100">${p.name}</span>
+                                return `<button data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-violet' : ''}">
+                                    <span class="font-cinzel text-xs font-bold text-sky-100">${escapeHtml(p.name)}</span>
                                     <span>${sel ? '🔇' : ''}</span>
                                 </button>`;
                             }).join('')}
@@ -2901,7 +3162,7 @@
                         <div class="p-2.5 rounded-xl bg-emerald-950/45 border border-emerald-500/40 flex items-center justify-between gap-2">
                             <div>
                                 <div class="text-[10px] font-mono-tech uppercase text-emerald-300">Nattens Offer</div>
-                                <div class="font-cinzel font-bold text-sm text-white">${victim ? `${victim.name} blev angrebet!` : 'Ingen angrebet'}</div>
+                                <div class="font-cinzel font-bold text-sm text-white">${victim ? `${escapeHtml(victim.name)} blev angrebet!` : 'Ingen angrebet'}</div>
                             </div>
                             ${victim && !na.witchHealUsed ? `
                                 <button id="btn-witch-heal" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-mono-tech font-bold text-xs">🧪 Red</button>
@@ -2916,8 +3177,8 @@
                                 ${aliveOthers.map(p => {
                                     const sel = na.witchPoisonTarget === p.id;
                                     const dis = na.witchPoisonUsed && !sel;
-                                    return `<button ${dis ? 'disabled' : ''} data-witch-poison="${p.id}" class="rune-btn p-2 rounded-xl text-left flex justify-between items-center ${sel ? 'active-blood' : ''} ${dis ? 'opacity-35' : ''}">
-                                        <span class="font-cinzel text-xs text-gray-200">${p.name}</span>
+                                    return `<button ${dis ? 'disabled' : ''} data-witch-poison="${escapeHtml(p.id)}" class="rune-btn p-2 rounded-xl text-left flex justify-between items-center ${sel ? 'active-blood' : ''} ${dis ? 'opacity-35' : ''}">
+                                        <span class="font-cinzel text-xs text-gray-200">${escapeHtml(p.name)}</span>
                                         <span>${sel ? '☠' : ''}</span>
                                     </button>`;
                                 }).join('')}
@@ -2945,8 +3206,8 @@
                             <div class="grid grid-cols-2 gap-2">
                                 ${aliveOthers.map(p => {
                                     const sel = myVote === p.id;
-                                    return `<button data-act-target="${p.id}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-gold' : ''}">
-                                        <span class="font-cinzel text-xs font-bold text-amber-100">${p.name}</span>
+                                    return `<button data-act-target="${escapeHtml(p.id)}" class="rune-btn p-2.5 rounded-xl text-left flex justify-between items-center ${sel ? 'active-gold' : ''}">
+                                        <span class="font-cinzel text-xs font-bold text-amber-100">${escapeHtml(p.name)}</span>
                                         <span>${sel ? '🔥' : ''}</span>
                                     </button>`;
                                 }).join('')}
@@ -2959,7 +3220,7 @@
                 actionHTML = `
                     <div class="arcane-panel rounded-2xl p-5 text-center border-amber-400/60">
                         <i data-lucide="crown" class="w-12 h-12 text-amber-300 mx-auto mb-2"></i>
-                        <div class="font-display font-black text-2xl text-amber-200">${room.winner} VANDT!</div>
+                        <div class="font-display font-black text-2xl text-amber-200">${escapeHtml(room.winner)} VANDT!</div>
                         <p class="text-xs text-gray-400 mt-1">Afvent at Game Master starter næste runde.</p>
                     </div>
                 `;
@@ -3010,7 +3271,7 @@
             container.querySelectorAll('[data-hunter-shot]').forEach(btn => {
                 btn.onclick = () => submitHunterRevenge(actorId, btn.dataset.hunterShot);
             });
-            lucide.createIcons({ root: container });
+            safeCreateIcons(container);
         }
 
         function renderPlayerView() {
@@ -3019,16 +3280,30 @@
             const ph = room?.phase || 'lobby';
             const bgCls = ph === 'night_werewolf' ? 'bg-phase-blood' : (ph.startsWith('day') ? 'bg-phase-day' : 'bg-phase-night');
 
+            // Update in-place if player shell is already mounted (prevents flicker on mobile)
+            const existingWrapper = document.getElementById('player-view-wrapper');
+            if (existingWrapper) {
+                existingWrapper.className = `flex-1 flex flex-col min-h-screen ${bgCls} transition-colors duration-700`;
+                const sub = document.getElementById('player-phase-sub');
+                if (sub) sub.textContent = `${formatPhaseName(ph)} • Runde ${room?.round || 1}`;
+                const body = document.getElementById('player-main-body');
+                if (body) {
+                    body.innerHTML = buildPlayerPhoneHTML(appState.myPlayerId, false);
+                    bindPlayerPhoneEvents(body, appState.myPlayerId);
+                }
+                return;
+            }
+
             root.innerHTML = `
-                <div class="flex-1 flex flex-col min-h-screen ${bgCls} transition-colors duration-700">
+                <div id="player-view-wrapper" class="flex-1 flex flex-col min-h-screen ${bgCls} transition-colors duration-700">
                     <!-- Compact Mobile Top Header -->
                     <header class="px-4 py-3 border-b border-amber-500/20 bg-black/55 backdrop-blur-md flex items-center justify-between sticky top-0 z-30">
                         <div class="flex items-center gap-2">
-                            <button id="player-btn-home" class="p-1.5 rounded-lg bg-white/5 text-gray-300">
-                                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                            <button id="player-btn-home" class="p-1.5 rounded-lg bg-white/5 text-gray-300" title="Forlad rum">
+                                <i data-lucide="log-out" class="w-4 h-4"></i>
                             </button>
                             <div>
-                                <div class="font-display font-bold text-sm text-amber-300 tracking-widest">VARULV • ${appState.roomCode}</div>
+                                <div class="font-display font-bold text-sm text-amber-300 tracking-widest">VARULV • ${escapeHtml(appState.roomCode)}</div>
                                 <div id="player-phase-sub" class="text-[10px] font-mono-tech text-gray-400 uppercase">${formatPhaseName(ph)} • Runde ${room?.round || 1}</div>
                             </div>
                         </div>
@@ -3042,15 +3317,12 @@
                 </div>
             `;
 
-            document.getElementById('player-btn-home').onclick = () => {
-                appState.view = 'portal';
-                renderApp();
-            };
+            document.getElementById('player-btn-home').onclick = confirmLeaveRoom;
 
             const body = document.getElementById('player-main-body');
             body.innerHTML = buildPlayerPhoneHTML(appState.myPlayerId, false);
             bindPlayerPhoneEvents(body, appState.myPlayerId);
-            lucide.createIcons({ root });
+            safeCreateIcons(root);
         }
 
         /* ============================================================================
@@ -3061,19 +3333,17 @@
             const room = appState.room;
             if (!room) return;
             const ph = room.phase;
-            const isNight = ph.startsWith('night');
             const bgCls = ph === 'night_werewolf' ? 'bg-phase-blood' : (ph.startsWith('day') ? 'bg-phase-day' : 'bg-phase-night');
 
             root.innerHTML = `
                 <div class="flex-1 flex flex-col min-h-screen ${bgCls} transition-colors duration-1000 relative overflow-hidden">
-                    <!-- Subtle Floating Controls -->
                     <div class="px-5 py-3 flex items-center justify-between z-40">
                         <div class="flex items-center gap-3">
-                            <button id="disp-btn-home" class="rune-btn p-2 rounded-xl text-gray-300" title="Tilbage til portal">
+                            <button id="disp-btn-home" class="rune-btn p-2 rounded-xl text-gray-300" title="Forlad storskærm">
                                 <i data-lucide="home" class="w-4 h-4"></i>
                             </button>
                             <div class="px-3 py-1 rounded-xl bg-black/70 border border-amber-500/35 font-mono-tech text-xs text-amber-200 tracking-widest">
-                                RUMKODE: <b class="text-amber-400 text-sm">${room.code}</b>
+                                RUMKODE: <b class="text-amber-400 text-sm">${escapeHtml(room.code)}</b>
                             </div>
                         </div>
 
@@ -3086,17 +3356,24 @@
                         </div>
                     </div>
 
-                    <!-- Dynamic Display Stage -->
                     <div id="disp-stage" class="flex-1 flex flex-col px-6 pb-6 min-h-0 z-20"></div>
                 </div>
             `;
 
-            document.getElementById('disp-btn-home').onclick = () => { appState.view = 'portal'; renderApp(); };
-            document.getElementById('disp-mode-tv').onclick = () => { appState.displayMode = 'tv'; renderDisplayView(); };
-            document.getElementById('disp-mode-map').onclick = () => { appState.displayMode = 'map'; renderDisplayView(); };
+            document.getElementById('disp-btn-home').onclick = confirmLeaveRoom;
+            document.getElementById('disp-mode-tv').onclick = () => {
+                appState.displayMode = 'tv';
+                saveSession({ view: 'display', roomCode: room.code, displayMode: 'tv' });
+                renderDisplayView();
+            };
+            document.getElementById('disp-mode-map').onclick = () => {
+                appState.displayMode = 'map';
+                saveSession({ view: 'display', roomCode: room.code, displayMode: 'map' });
+                renderDisplayView();
+            };
 
             updateDisplayStage();
-            lucide.createIcons({ root });
+            safeCreateIcons(root);
         }
 
         function updateDisplayStage() {
@@ -3124,7 +3401,6 @@
                 return;
             }
 
-            // TV / STORSKÆRM MODE
             if (room.phase === 'day_reveal') {
                 const casualties = room.deadThisTurn || [];
                 const silenced = alive.find(p => p.isSilenced);
@@ -3149,8 +3425,8 @@
                                             <i data-lucide="skull" class="w-8 h-8 text-red-400"></i>
                                         </div>
                                         <div class="text-left">
-                                            <div class="text-xs font-mono-tech uppercase text-red-400 tracking-widest">${c.reason}</div>
-                                            <div class="text-3xl sm:text-4xl font-cinzel font-black text-white">${c.name}</div>
+                                            <div class="text-xs font-mono-tech uppercase text-red-400 tracking-widest">${escapeHtml(c.reason)}</div>
+                                            <div class="text-3xl sm:text-4xl font-cinzel font-black text-white">${escapeHtml(c.name)}</div>
                                             <div class="text-sm font-serif-lore italic text-gray-400 mt-0.5">
                                                 ${room.settings?.revealRoleOnDeath ? `Var ${ROLE_META[c.role]?.title || ''}` : 'Identitet forbliver skjult i graven'}
                                             </div>
@@ -3163,16 +3439,15 @@
                         ${silenced ? `
                             <div class="mt-6 px-5 py-2 rounded-full bg-sky-950/75 border border-sky-400/50 text-sky-200 text-sm font-mono-tech flex items-center gap-2">
                                 <i data-lucide="mic-off" class="w-4 h-4"></i>
-                                <span><b>${silenced.name}</b> er blevet tysset og må ikke tale i dag!</span>
+                                <span><b>${escapeHtml(silenced.name)}</b> er blevet tysset og må ikke tale i dag!</span>
                             </div>
                         ` : ''}
                     </div>
                 `;
-                lucide.createIcons({ root: stage });
+                safeCreateIcons(stage);
                 return;
             }
 
-            // Live Voting Leaderboard Widget
             let centerWidget = '';
             if (room.phase === 'day_voting') {
                 const counts = {};
@@ -3191,7 +3466,7 @@
                             <div class="space-y-2">
                                 ${ranked.map(item => `
                                     <div class="flex items-center justify-between bg-amber-950/35 border border-amber-500/40 rounded-xl px-4 py-2">
-                                        <span class="font-cinzel font-bold text-lg text-amber-100">${item.p.name}</span>
+                                        <span class="font-cinzel font-bold text-lg text-amber-100">${escapeHtml(item.p.name)}</span>
                                         <span class="px-3 py-1 rounded-lg bg-amber-400 text-black font-mono-tech font-black text-sm">${item.c} stemmer</span>
                                     </div>
                                 `).join('')}
@@ -3203,7 +3478,7 @@
                 centerWidget = `
                     <div class="mt-6 arcane-panel rounded-2xl px-8 py-5 border-amber-400/50 text-center">
                         <div class="text-xs font-mono-tech uppercase tracking-[0.3em] text-amber-300/80">Forbind fra din telefon med koden</div>
-                        <div class="text-5xl sm:text-7xl font-mono-tech font-black tracking-[0.25em] text-amber-300 mt-1">${room.code}</div>
+                        <div class="text-5xl sm:text-7xl font-mono-tech font-black tracking-[0.25em] text-amber-300 mt-1">${escapeHtml(room.code)}</div>
                         <div class="text-xs font-mono-tech text-gray-400 mt-2">${list.length} spillere forbundet i cirklen</div>
                     </div>
                 `;
@@ -3217,15 +3492,14 @@
                         <i data-lucide="${hero.icon}" class="w-10 h-10 ${hero.accent}"></i>
                     </div>
                     <h1 class="text-4xl sm:text-6xl font-display font-black tracking-[0.14em] uppercase ${hero.accent} drop-shadow-[0_4px_24px_rgba(0,0,0,0.95)] animate-pop-in">
-                        ${hero.title}
+                        ${escapeHtml(hero.title)}
                     </h1>
                     <p class="font-serif-lore italic text-xl sm:text-2xl text-gray-300/85 mt-2 max-w-2xl">
-                        ${hero.sub}
+                        ${escapeHtml(hero.sub)}
                     </p>
                     ${centerWidget}
                 </div>
 
-                <!-- Bottom Roster & Graveyard Strip (Spoiler-Free!) -->
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-4 arcane-panel rounded-2xl p-4 mt-4 shrink-0">
                     <div class="md:col-span-8">
                         <div class="text-[10px] font-mono-tech uppercase tracking-widest text-amber-400/80 mb-2">
@@ -3234,7 +3508,7 @@
                         <div class="flex flex-wrap gap-2">
                             ${alive.map(p => `
                                 <span class="px-3 py-1 rounded-lg bg-white/5 border ${p.isMayor ? 'border-amber-400 text-amber-200' : 'border-white/10 text-gray-100'} font-cinzel text-sm flex items-center gap-1.5">
-                                    ${p.isMayor ? '👑' : ''} ${p.name} ${p.isSilenced && !isNight ? '🔇' : ''}
+                                    ${p.isMayor ? '👑' : ''} ${escapeHtml(p.name)} ${p.isSilenced && !isNight ? '🔇' : ''}
                                 </span>
                             `).join('')}
                         </div>
@@ -3246,14 +3520,14 @@
                         <div class="flex flex-wrap gap-2">
                             ${dead.length === 0 ? '<span class="text-xs text-gray-500 italic">Ingen faldne endnu</span>' : dead.map(p => `
                                 <span class="px-2.5 py-1 rounded-lg bg-red-950/45 border border-red-800/50 text-red-300 font-cinzel text-xs line-through">
-                                    ☠ ${p.name}${room.settings?.revealRoleOnDeath ? ` (${ROLE_META[p.role]?.title})` : ''}
+                                    ☠ ${escapeHtml(p.name)}${room.settings?.revealRoleOnDeath ? ` (${ROLE_META[p.role]?.title})` : ''}
                                 </span>
                             `).join('')}
                         </div>
                     </div>
                 </div>
             `;
-            lucide.createIcons({ root: stage });
+            safeCreateIcons(stage);
         }
 
         /* ============================================================================
@@ -3290,7 +3564,7 @@
             if (!room.players?.[appState.drawerPlayerId] && list.length) {
                 appState.drawerPlayerId = list[0].id;
             }
-            sel.innerHTML = list.map(p => `<option value="${p.id}" ${p.id === appState.drawerPlayerId ? 'selected' : ''}>#${p.seatNum} ${p.name}</option>`).join('');
+            sel.innerHTML = list.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === appState.drawerPlayerId ? 'selected' : ''}>#${p.seatNum} ${escapeHtml(p.name)}</option>`).join('');
             sel.onchange = () => {
                 appState.drawerPlayerId = sel.value;
                 appState.cardFlipped = false;
@@ -3306,7 +3580,7 @@
             if (!room) return;
             showModal('Tilskuer- & Storskærm (Valgfri)', `
                 <p class="text-xs text-gray-300 leading-relaxed">
-                    Du kan spille helt uden ekstra skærme — eller koble et TV, en projektor eller en tilskuer-computer på ved at åbne denne side og indtaste rumkoden <b class="text-amber-300 font-mono-tech">${room.code}</b>.
+                    Du kan spille helt uden ekstra skærme — eller koble et TV, en projektor eller en tilskuer-computer på ved at åbne denne side og indtaste rumkoden <b class="text-amber-300 font-mono-tech">${escapeHtml(room.code)}</b>.
                 </p>
                 <div class="p-3 rounded-xl bg-black/60 border border-white/10 flex items-center justify-between">
                     <div>
@@ -3325,8 +3599,20 @@
                 await patchRoomData(room.code, { 'settings.spectatorMode': e.target.checked });
                 showToast(`Tilskuer-indsigt: ${e.target.checked ? 'TIL' : 'FRA'}`, 'info');
             };
-            document.getElementById('m-open-tv').onclick = () => { closeModal(); appState.displayMode = 'tv'; appState.view = 'display'; renderApp(); };
-            document.getElementById('m-open-map').onclick = () => { closeModal(); appState.displayMode = 'map'; appState.view = 'display'; renderApp(); };
+            document.getElementById('m-open-tv').onclick = () => {
+                closeModal();
+                appState.displayMode = 'tv';
+                appState.view = 'display';
+                saveSession({ view: 'display', roomCode: room.code, displayMode: 'tv' });
+                renderApp();
+            };
+            document.getElementById('m-open-map').onclick = () => {
+                closeModal();
+                appState.displayMode = 'map';
+                appState.view = 'display';
+                saveSession({ view: 'display', roomCode: room.code, displayMode: 'map' });
+                renderApp();
+            };
         }
 
         function openGMSettingsModal() {
@@ -3401,7 +3687,7 @@
         }
 
         /* ============================================================================
-         * 16. FORMATTING HELPERS, SYNCED COUNTDOWN & MAIN ROUTER
+         * 16. FORMATTING HELPERS, SYNCED COUNTDOWN & FAST BOOTSTRAP
          * ============================================================================ */
         function formatPhaseName(phase) {
             const map = {
@@ -3468,17 +3754,24 @@
             else if (appState.view === 'display') renderDisplayView();
         }
 
-        // Drawer close button
         document.getElementById('btn-close-drawer').onclick = closePhoneDrawer;
 
-        // Boot Application cleanly after window load
-        window.onload = async () => {
+        // Boot immediately (module scripts run after DOM is parsed — no waiting for slow mobile fonts!)
+        async function bootApp() {
             AmbientCanvas.init();
             startGlobalTimerTicker();
             const res = await initBackend();
             appState.backendMode = res.mode;
+
+            // Auto-restore previous room if page was refreshed!
+            const restored = await tryRestoreSavedSession();
+            if (!restored) {
+                appState.view = 'portal';
+            }
             renderApp();
-        };
+        }
+
+        bootApp();
     </script>
 </body>
 </html>
